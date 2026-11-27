@@ -106,7 +106,7 @@ function renderDays(days, dayFilter) {
 }
 
 /* ---------------- 탭 ---------------- */
-const state = {tab:'info', day:{cafe:null, meal:null, drink:null}, mealMode:'days', tCat:'all'};
+const state = {tab:'info', day:{cafe:null, meal:null, drink:null}, sDay:null, tCat:'all'};
 const view = $('#view');
 
 function chips(key, days) {
@@ -126,20 +126,9 @@ const TITLES = {cafe:['CAFE','카페 · 디저트'], meal:['FOOD','식사'], dri
 function renderList(key) {
   const [eb, h] = TITLES[key];
   let html = `<div class="page-head"><div class="eyebrow">${eb}</div><h2>${h}</h2></div>`;
-  if (key === 'meal') {
-    html += `<div class="seg" id="mealSeg"><button data-m="days" class="${state.mealMode === 'days' ? 'on' : ''}">일정별 식사</button><button data-m="last" class="${state.mealMode === 'last' ? 'on' : ''}">마지막 밤 저녁</button></div>`;
-    if (state.mealMode === 'last') {
-      html += renderDays(DATA.last, null);
-      view.innerHTML = html; bindSeg(); return;
-    }
-  }
   html += chips(key, DATA[key]) + renderDays(DATA[key], state.day[key]);
-  view.innerHTML = html; bindChips(key); if (key === 'meal') bindSeg();
+  view.innerHTML = html; bindChips(key);
 }
-function bindSeg() {
-  view.querySelectorAll('#mealSeg button').forEach(b => b.addEventListener('click', () => { state.mealMode = b.dataset.m; render(); window.scrollTo({top:0}); }));
-}
-
 function dday() {
   const start = new Date('2026-12-13T00:00:00+09:00'), end = new Date('2026-12-16T23:59:59+09:00'), now = new Date();
   if (now > end) return '여행 끝! 고생했어요';
@@ -148,7 +137,6 @@ function dday() {
 }
 function renderInfo() {
   const I = DATA.info;
-  const today = (() => { const s = new Date(new Date().toLocaleString('en-US',{timeZone:'Asia/Tokyo'})); const m = s.getMonth()+1, d = s.getDate(); return m === 12 && d >= 13 && d <= 16 ? 'DAY ' + (d - 12) : null; })();
   view.innerHTML = `
     <div class="hero fade-in">
       <div class="eyebrow">TOKYO FAMILY TRIP</div>
@@ -169,13 +157,6 @@ function renderInfo() {
         </div>`).join('')}
     </div>
 
-    <div class="section-title"><h3>날짜별 일정</h3></div>
-    ${I.timeline.map(t => `
-      <details class="tl" ${today === t.day ? 'open' : ''}>
-        <summary><span class="day-tag">${esc(t.day)}</span><div><strong>${esc(t.title)}</strong><small>${esc(t.date)}</small></div>${ICON.chev}</summary>
-        <ol>${t.items.map(([tm, tx]) => `<li><time>${esc(tm)}</time><span>${esc(tx)}</span></li>`).join('')}</ol>
-      </details>`).join('')}
-
     <div class="section-title"><h3>바로 지도 열기</h3></div>
     <div class="quick">
       <a href="${mapUrl(I.hotel.q)}" target="_blank" rel="noopener">${ICON.pin}${esc(I.hotel.name)}</a>
@@ -183,6 +164,21 @@ function renderInfo() {
     </div>
 
     <p class="credits">가게 사진은 대표 메뉴 예시이며 실제 매장과 다를 수 있어요. 영업시간 · 가격은 방문 전 확인하세요.<br>Photos: Wikimedia Commons — ${DATA.credits.map(esc).join(' · ')}</p>`;
+}
+
+
+function todayDay() { const s = new Date(new Date().toLocaleString('en-US',{timeZone:'Asia/Tokyo'})); const m = s.getMonth()+1, d = s.getDate(); return s.getFullYear() === 2026 && m === 12 && d >= 13 && d <= 16 ? 'DAY ' + (d - 12) : null; }
+function renderSchedule() {
+  const S = DATA.info.schedule;
+  if (state.sDay === null) state.sDay = todayDay() || 'DAY 1';
+  const cur = S.find(x => x.day === state.sDay) || S[0];
+  view.innerHTML = `
+    <div class="page-head"><div class="eyebrow">SCHEDULE</div><h2>여행 일정</h2></div>
+    <div class="chips">${S.map(x => `<button class="chip ${x.day === cur.day ? 'on' : ''}" data-s="${esc(x.day)}">${esc(x.day)}<small>${esc(x.date)}</small></button>`).join('')}</div>
+    <div class="sch-hero c-${cur.color} fade-in"><span class="day-tag">${esc(cur.day)}</span><h3>${esc(cur.title)}</h3><p>${esc(cur.date)}${todayDay() === cur.day ? ' · 오늘' : ''}</p>
+      <div class="deco"><span class="w"></span><i><b></b><b></b></i></div></div>
+    <ol class="sch fade-in">${cur.items.map(([t, h, d]) => `<li><time>${esc(t)}</time><div><strong>${esc(h)}</strong>${d ? `<span>${esc(d)}</span>` : ''}</div></li>`).join('')}</ol>`;
+  view.querySelectorAll('.chip[data-s]').forEach(b => b.onclick = () => { state.sDay = b.dataset.s; renderSchedule(); window.scrollTo({top:0}); });
 }
 
 /* ---------------- 티켓 (IndexedDB · 이 기기에만 저장) ---------------- */
@@ -260,6 +256,7 @@ $('#viewerDelete').onclick = async () => {
 function render() {
   document.querySelectorAll('#tabbar button').forEach(b => b.classList.toggle('on', b.dataset.tab === state.tab));
   if (state.tab === 'info') renderInfo();
+  else if (state.tab === 'schedule') renderSchedule();
   else if (state.tab === 'ticket') renderTickets();
   else renderList(state.tab);
 }
@@ -268,7 +265,7 @@ document.querySelectorAll('#tabbar button').forEach(b => b.addEventListener('cli
 }));
 function start() {
   $('#lock').hidden = true; $('#app').hidden = false;
-  const h = location.hash.slice(1); if (['info','cafe','meal','drink','ticket'].includes(h)) state.tab = h;
+  const h = location.hash.slice(1); if (['info','schedule','cafe','meal','drink','ticket'].includes(h)) state.tab = h;
   render();
 }
 if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
