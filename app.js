@@ -161,9 +161,7 @@ function renderInfo() {
     <div class="quick">
       <a href="${mapUrl(I.hotel.q)}" target="_blank" rel="noopener">${ICON.pin}${esc(I.hotel.name)}</a>
       ${I.places.map(p => `<a href="${mapUrl(p.q)}" target="_blank" rel="noopener">${ICON.pin}${esc(p.name)}</a>`).join('')}
-    </div>
-
-    <p class="credits">가게 사진은 대표 메뉴 예시이며 실제 매장과 다를 수 있어요. 영업시간 · 가격은 방문 전 확인하세요.<br>Photos: Wikimedia Commons — ${DATA.credits.map(esc).join(' · ')}</p>`;
+    </div>`;
 }
 
 
