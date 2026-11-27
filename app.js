@@ -22,7 +22,11 @@ async function loadCipher() {
   return {salt: raw.slice(0,16), iv: raw.slice(16,28), ct: raw.slice(28)};
 }
 async function decryptWith(key, c) {
-  const plain = await crypto.subtle.decrypt({name:'AES-GCM', iv:c.iv}, key, c.ct);
+  const plain = new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM', iv:c.iv}, key, c.ct));
+  if (plain[0] === 0x1f && plain[1] === 0x8b) {
+    const txt = await new Response(new Blob([plain]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+    return JSON.parse(txt);
+  }
   return JSON.parse(new TextDecoder().decode(plain));
 }
 async function tryRemembered() {
@@ -175,8 +179,52 @@ function renderSchedule() {
     <div class="chips">${S.map(x => `<button class="chip ${x.day === cur.day ? 'on' : ''}" data-s="${esc(x.day)}">${esc(x.day)}<small>${esc(x.date)}</small></button>`).join('')}</div>
     <div class="sch-hero c-${cur.color} fade-in"><span class="day-tag">${esc(cur.day)}</span><h3>${esc(cur.title)}</h3><p>${esc(cur.date)}${todayDay() === cur.day ? ' · 오늘' : ''}</p>
       <div class="deco"><span class="w"></span><i><b></b><b></b></i></div></div>
-    <ol class="sch fade-in">${cur.items.map(([t, h, d]) => `<li><time>${esc(t)}</time><div><strong>${esc(h)}</strong>${d ? `<span>${esc(d)}</span>` : ''}</div></li>`).join('')}</ol>`;
+    <ol class="sch fade-in">${cur.items.map(([t, h, d]) => `<li><time>${esc(t)}</time><div><strong>${esc(h)}</strong>${d ? `<span>${esc(d)}</span>` : ''}</div></li>`).join('')}</ol>
+    <div class="section-title"><h3>${esc(cur.day)} 동선 지도</h3></div>
+    <div class="route-card fade-in">
+      <div id="routeMap" class="route-map"><div class="map-loading">지도 불러오는 중…</div></div>
+      <div class="route-days">${S.map(x => `<button class="${x.day === cur.day ? 'on' : ''}" data-s="${esc(x.day)}">${esc(x.day.replace('DAY ', 'day'))}</button>`).join('')}</div>
+      <div class="stops">${(cur.route || []).map((p, i) => `
+        <button class="stop" data-i="${i}"><span class="num c-${['pink','yellow','mint','blue'][i % 4]}">${i + 1}</span><span class="st"><strong>${esc(p.name)}</strong><small>${esc(p.t)}</small></span>
+          <a class="go" href="${mapUrl(p.q)}" target="_blank" rel="noopener" aria-label="구글 지도">${ICON.arrow}</a></button>`).join('')}</div>
+    </div>`;
+  view.querySelectorAll('.route-days button').forEach(b => b.onclick = () => { state.sDay = b.dataset.s; renderSchedule(); setTimeout(() => $('#routeMap')?.scrollIntoView({block:'center'}), 60); });
+  drawRoute(cur.route || []);
   view.querySelectorAll('.chip[data-s]').forEach(b => b.onclick = () => { state.sDay = b.dataset.s; renderSchedule(); window.scrollTo({top:0}); });
+}
+
+
+/* ---------------- 동선 지도 (Leaflet) ---------------- */
+let leafletP = null, map = null, markers = [];
+function loadLeaflet() {
+  if (window.L) return Promise.resolve();
+  if (leafletP) return leafletP;
+  leafletP = new Promise((res, rej) => {
+    const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css'; document.head.appendChild(css);
+    const js = document.createElement('script'); js.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'; js.onload = res; js.onerror = rej; document.head.appendChild(js);
+  });
+  return leafletP;
+}
+const PIN = ['#F08CA0', '#F5C94A', '#5DBB97', '#5EA8F0'];
+async function drawRoute(route) {
+  const el = $('#routeMap'); if (!el || !route.length) return;
+  try { await loadLeaflet(); } catch (e) { el.innerHTML = '<div class="map-loading">지도를 불러오지 못했어요 · 인터넷 연결을 확인해 주세요</div>'; return; }
+  if (!document.body.contains(el)) return;
+  el.innerHTML = '';
+  if (map) { map.remove(); map = null; }
+  map = L.map(el, {zoomControl:false, attributionControl:true, scrollWheelZoom:false});
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {maxZoom:19, subdomains:'abcd', attribution:'© OpenStreetMap © CARTO'}).addTo(map);
+  const pts = route.map(p => [p.lat, p.lng]);
+  L.polyline(pts, {color:'#111111', weight:3, opacity:.85, dashArray:'2 9', lineCap:'round'}).addTo(map);
+  markers = route.map((p, i) => L.marker([p.lat, p.lng], {icon: L.divIcon({className:'', html:`<div class="pin" style="background:${PIN[i % 4]}">${i + 1}</div>`, iconSize:[34, 34], iconAnchor:[17, 17]})})
+    .addTo(map).bindPopup(`<b>${esc(p.name)}</b><br><span>${esc(p.t)}</span><br><a href="${mapUrl(p.q)}" target="_blank" rel="noopener">구글 지도 열기 →</a>`));
+  map.fitBounds(L.latLngBounds(pts), {padding:[36, 36]});
+  L.control.zoom({position:'bottomright'}).addTo(map);
+  view.querySelectorAll('.stop').forEach(b => b.addEventListener('click', e => {
+    if (e.target.closest('.go')) return;
+    const i = +b.dataset.i; map.flyTo(markers[i].getLatLng(), Math.max(map.getZoom(), 15), {duration:.6}); markers[i].openPopup();
+    view.querySelectorAll('.stop').forEach(x => x.classList.toggle('on', x === b));
+  }));
 }
 
 /* ---------------- 티켓 (IndexedDB · 이 기기에만 저장) ---------------- */
