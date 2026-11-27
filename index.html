@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#F7F3EF">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="도쿄 여행">
+<title>도쿄 여행 2026</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="https://hangeul.pstatic.net/hangeul_static/css/nanum-square-round.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<!-- 잠금 화면 -->
+<section id="lock" class="lock">
+  <div class="lock-card">
+    <div class="mascot big"><span class="blob-w"></span><span class="blob-y"></span><i class="eyes"><b></b><b></b></i></div>
+    <h1>도쿄 여행<br><small>우리 가족 전용</small></h1>
+    <form id="lockForm" autocomplete="off">
+      <input id="pw" type="password" inputmode="text" placeholder="비밀번호" aria-label="비밀번호" required>
+      <label class="remember"><input type="checkbox" id="remember" checked> 이 폰에서 기억하기</label>
+      <button class="btn-primary" type="submit">열기 <span class="arrow">→</span></button>
+      <p id="lockMsg" class="lock-msg" role="alert"></p>
+    </form>
+  </div>
+</section>
+
+<!-- 앱 -->
+<div id="app" class="app" hidden>
+  <header class="top">
+    <div class="brand">
+      <div class="mascot"><span class="blob-w"></span><span class="blob-y"></span><i class="eyes"><b></b><b></b></i></div>
+      <div><strong>TOKYO</strong><span>2026 · 12.13 – 12.16</span></div>
+    </div>
+    <button id="lockBtn" class="icon-btn" aria-label="잠그기"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="3"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></button>
+  </header>
+
+  <main id="view"></main>
+
+  <nav class="tabbar" id="tabbar">
+    <button data-tab="info" class="on"><svg viewBox="0 0 24 24"><path d="M4 11.5 12 5l8 6.5V20h-5v-5H9v5H4z"/></svg><span>정보</span></button>
+    <button data-tab="cafe"><svg viewBox="0 0 24 24"><path d="M5 9h11v5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5zM16 10h1.5a2.5 2.5 0 0 1 0 5H16M8 3v3M11 3v3"/></svg><span>카페</span></button>
+    <button data-tab="meal"><svg viewBox="0 0 24 24"><path d="M4 12h16a8 8 0 0 1-16 0zM9 4c0 2-1 2-1 4M13 4c0 2-1 2-1 4M17 4c0 2-1 2-1 4"/></svg><span>식사</span></button>
+    <button data-tab="drink"><svg viewBox="0 0 24 24"><path d="M6 4h12l-2 15a2 2 0 0 1-2 1h-4a2 2 0 0 1-2-1zM6.6 9h10.8"/></svg><span>술</span></button>
+    <button data-tab="ticket"><svg viewBox="0 0 24 24"><path d="M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2a2 2 0 0 0 0-4z"/><path d="M14 5v12" stroke-dasharray="2 2"/></svg><span>티켓</span></button>
+  </nav>
+</div>
+
+<!-- 티켓 보기 -->
+<div id="viewer" class="viewer" hidden>
+  <div class="viewer-top">
+    <strong id="viewerTitle"></strong>
+    <button class="icon-btn" id="viewerClose" aria-label="닫기"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  </div>
+  <div class="viewer-img"><img id="viewerImg" alt=""></div>
+  <div class="viewer-bottom">
+    <button class="btn-ghost" id="viewerDelete">삭제</button>
+  </div>
+</div>
+
+<!-- 티켓 추가 시트 -->
+<div id="sheet" class="sheet" hidden>
+  <form class="sheet-card" id="sheetForm">
+    <div class="sheet-handle"></div>
+    <h3>티켓 · QR 추가</h3>
+    <div class="sheet-preview" id="sheetPreview"></div>
+    <label>이름<input id="tTitle" placeholder="예: 아빠 입국 QR" required></label>
+    <label>종류
+      <div class="seg" id="tCat">
+        <button type="button" data-v="qr" class="on">입국 QR</button>
+        <button type="button" data-v="train">열차</button>
+        <button type="button" data-v="tour">투어</button>
+        <button type="button" data-v="etc">기타</button>
+      </div>
+    </label>
+    <div class="sheet-actions">
+      <button type="button" class="btn-ghost" id="sheetCancel">취소</button>
+      <button type="submit" class="btn-primary">저장</button>
+    </div>
+  </form>
+</div>
+<input type="file" id="fileIn" accept="image/*" multiple hidden>
+
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,276 @@
+/* 도쿄 여행 2026 — 가족 전용 */
+(() => {
+'use strict';
+const $ = (s, el = document) => el.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const mapUrl = q => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(q);
+const KEY_STORE = 'tokyo2026.key';
+const ITER = 250000;
+let DATA = null;
+
+/* ---------------- 잠금 · 복호화 ---------------- */
+const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const toB64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf)));
+
+async function deriveKey(pw, salt) {
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({name:'PBKDF2', salt, iterations:ITER, hash:'SHA-256'}, base, {name:'AES-GCM', length:256}, true, ['decrypt']);
+}
+async function loadCipher() {
+  const r = await fetch('data.enc', {cache:'no-cache'});
+  const raw = b64((await r.text()).trim());
+  return {salt: raw.slice(0,16), iv: raw.slice(16,28), ct: raw.slice(28)};
+}
+async function decryptWith(key, c) {
+  const plain = await crypto.subtle.decrypt({name:'AES-GCM', iv:c.iv}, key, c.ct);
+  return JSON.parse(new TextDecoder().decode(plain));
+}
+async function tryRemembered() {
+  const saved = localStorage.getItem(KEY_STORE);
+  if (!saved) return false;
+  try {
+    const c = await loadCipher();
+    const key = await crypto.subtle.importKey('raw', b64(saved), {name:'AES-GCM'}, false, ['decrypt']);
+    DATA = await decryptWith(key, c);
+    return true;
+  } catch (e) { localStorage.removeItem(KEY_STORE); return false; }
+}
+$('#lockForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const btn = e.target.querySelector('button'); const msg = $('#lockMsg');
+  btn.disabled = true; msg.textContent = '';
+  try {
+    const c = await loadCipher();
+    const key = await deriveKey($('#pw').value, c.salt);
+    DATA = await decryptWith(key, c);
+    if ($('#remember').checked) localStorage.setItem(KEY_STORE, toB64(await crypto.subtle.exportKey('raw', key)));
+    start();
+  } catch (err) {
+    msg.textContent = '비밀번호가 맞지 않아요';
+    const card = $('.lock-card'); card.classList.remove('shake'); void card.offsetWidth; card.classList.add('shake');
+  } finally { btn.disabled = false; }
+});
+$('#lockBtn').addEventListener('click', () => {
+  if (!confirm('이 폰에 저장된 비밀번호를 지우고 잠글까요?')) return;
+  localStorage.removeItem(KEY_STORE); location.reload();
+});
+
+/* ---------------- 공통 ---------------- */
+const ICON = {
+  pin:'<svg viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>',
+  arrow:'<svg viewBox="0 0 24 24"><path d="M5 12h13M13 6l6 6-6 6"/></svg>',
+  chev:'<svg viewBox="0 0 24 24" class="chev"><path d="M6 9l6 6 6-6"/></svg>',
+  'plane-in':'<svg viewBox="0 0 24 24"><path d="M3 20h18M4.5 13.5l13.4 3.6a1.6 1.6 0 0 0 .8-3.1L14 12.7 10.3 5 8.5 4.5l1.6 7-4.3-1.2L4.5 8 3 7.6l1.5 5.9z"/></svg>',
+  'plane-out':'<svg viewBox="0 0 24 24"><path d="M3 20h18M4 15.5l13.6-3.6a1.6 1.6 0 1 0-.8-3.1l-4.6 1.2L6.6 4.6l-1.8.5 3.3 6.4-4.3 1.1-1.7-1.3-1.5.4 2.4 3.8z"/></svg>',
+  train:'<svg viewBox="0 0 24 24"><rect x="6" y="3" width="12" height="14" rx="4"/><path d="M6 11h12M9 21l1.5-4M15 21l-1.5-4"/><circle cx="9" cy="14" r=".6"/><circle cx="15" cy="14" r=".6"/></svg>',
+  bus:'<svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="13" rx="3"/><path d="M4 11h16M7 20v-3M17 20v-3"/><circle cx="8" cy="14" r=".6"/><circle cx="16" cy="14" r=".6"/></svg>',
+  hotel:'<svg viewBox="0 0 24 24"><path d="M3 19V8M3 15h18v4M21 15v-3a3 3 0 0 0-3-3h-7v6"/><circle cx="7" cy="12" r="2"/></svg>',
+  food:'<svg viewBox="0 0 24 24"><path d="M4 12h16a8 8 0 0 1-16 0zM12 4v4"/></svg>',
+  night:'<svg viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>',
+  plus:'<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
+  shield:'<svg viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg>',
+};
+const PH_COLORS = ['var(--yellow)','var(--pink)','var(--mint)','var(--blue)'];
+const hash = s => [...s].reduce((a,c)=>a+c.charCodeAt(0),0);
+
+function placeCard(it) {
+  const color = PH_COLORS[hash(it.name) % 4];
+  const thumb = it.img
+    ? `<img src="${esc(it.img)}" alt="" loading="lazy" decoding="async">`
+    : `<div class="ph" style="background:${color === 'var(--yellow)' ? '#FFF4CC' : '#fff'}"><i class="ph-blob" style="background:${color}"></i><i class="ph-eyes"><b></b><b></b></i><span>${esc(it.ph[0])}</span></div>`;
+  const badges = (it.must ? '<span class="badge must">필수</span>' : '') + (it.star && !it.must ? '<span class="badge">추천</span>' : '');
+  return `<a class="place" href="${mapUrl(it.q)}" target="_blank" rel="noopener" aria-label="${esc(it.name)} 구글 지도에서 보기">
+    <div class="thumb">${thumb}</div>
+    ${badges ? `<div class="badges">${badges}</div>` : ''}
+    <div class="body">
+      <div class="name">${esc(it.name)}</div>
+      <div class="menu">${esc(it.menu)}</div>
+      <div class="price">${esc(it.price)}</div>
+      ${it.point ? `<div class="point">${esc(it.point)}</div>` : ''}
+    </div>
+    <span class="map-go">${ICON.pin}</span>
+  </a>`;
+}
+function renderDays(days, dayFilter) {
+  return days.filter(d => !dayFilter || d.day === dayFilter).map(d => `
+    <section class="day fade-in">
+      <div class="day-head"><span class="day-tag">${esc(d.day)}</span><h3>${esc(d.title)}</h3></div>
+      ${d.sub ? `<p class="day-sub">${esc(d.sub)}</p>` : ''}
+      ${d.slots.map(s => `
+        <div class="slot">
+          <div class="slot-head"><span class="slot-time">${esc(s.time)}</span><h4>${esc(s.label)}</h4>${s.sub ? `<small>${esc(s.sub)}</small>` : ''}</div>
+          ${s.note ? `<div class="note ${s.note.startsWith('✓') ? 'ok' : ''}">${esc(s.note.replace(/^✓\s*/, ''))}</div>` : ''}
+          <div class="grid">${s.items.map(placeCard).join('')}</div>
+        </div>`).join('')}
+    </section>`).join('');
+}
+
+/* ---------------- 탭 ---------------- */
+const state = {tab:'info', day:{cafe:null, meal:null, drink:null}, mealMode:'days', tCat:'all'};
+const view = $('#view');
+
+function chips(key, days) {
+  const cur = state.day[key];
+  return `<div class="chips">
+    <button class="chip ${!cur ? 'on' : ''}" data-day="">전체</button>
+    ${days.map(d => `<button class="chip ${cur === d.day ? 'on' : ''}" data-day="${esc(d.day)}">${esc(d.day)}<small>${esc(d.sub.split('·')[0].trim())}</small></button>`).join('')}
+  </div>`;
+}
+function bindChips(key) {
+  view.querySelectorAll('.chip[data-day]').forEach(b => b.addEventListener('click', () => {
+    state.day[key] = b.dataset.day || null; render(); window.scrollTo({top:0, behavior:'smooth'});
+  }));
+}
+const TITLES = {cafe:['CAFE','카페 · 디저트'], meal:['FOOD','식사'], drink:['NIGHT & DRINK','술 · 밤']};
+
+function renderList(key) {
+  const [eb, h] = TITLES[key];
+  let html = `<div class="page-head"><div class="eyebrow">${eb}</div><h2>${h}</h2></div>`;
+  if (key === 'meal') {
+    html += `<div class="seg" id="mealSeg"><button data-m="days" class="${state.mealMode === 'days' ? 'on' : ''}">일정별 식사</button><button data-m="last" class="${state.mealMode === 'last' ? 'on' : ''}">마지막 밤 저녁</button></div>`;
+    if (state.mealMode === 'last') {
+      html += renderDays(DATA.last, null);
+      view.innerHTML = html; bindSeg(); return;
+    }
+  }
+  html += chips(key, DATA[key]) + renderDays(DATA[key], state.day[key]);
+  view.innerHTML = html; bindChips(key); if (key === 'meal') bindSeg();
+}
+function bindSeg() {
+  view.querySelectorAll('#mealSeg button').forEach(b => b.addEventListener('click', () => { state.mealMode = b.dataset.m; render(); window.scrollTo({top:0}); }));
+}
+
+function dday() {
+  const start = new Date('2026-12-13T00:00:00+09:00'), end = new Date('2026-12-16T23:59:59+09:00'), now = new Date();
+  if (now > end) return '여행 끝! 고생했어요';
+  if (now >= start) { const n = Math.floor((now - start) / 864e5) + 1; return `여행 중 · <b>DAY ${n}</b>`; }
+  const d = Math.ceil((start - now) / 864e5); return `출발까지 <b>D-${d}</b>`;
+}
+function renderInfo() {
+  const I = DATA.info;
+  const today = (() => { const s = new Date(new Date().toLocaleString('en-US',{timeZone:'Asia/Tokyo'})); const m = s.getMonth()+1, d = s.getDate(); return m === 12 && d >= 13 && d <= 16 ? 'DAY ' + (d - 12) : null; })();
+  view.innerHTML = `
+    <div class="hero fade-in">
+      <div class="eyebrow">TOKYO FAMILY TRIP</div>
+      <h2>도쿄 3박 4일</h2>
+      <p>${esc(I.trip)}</p>
+      <div class="dday">${dday()}</div>
+      <div class="deco"><span class="w"></span><span class="y"></span><i><b></b><b></b></i></div>
+    </div>
+
+    <div class="section-title"><h3>꼭 챙길 시간 · 장소</h3></div>
+    <div class="k-cards">
+      ${I.cards.map(k => `
+        <div class="k fade-in">
+          <div class="k-top"><span class="k-ico c-${k.color}">${ICON[k.icon] || ''}</span><span class="k-title">${esc(k.title)}</span></div>
+          <a class="k-map" href="${mapUrl(k.q)}" target="_blank" rel="noopener">${ICON.pin}지도</a>
+          <div class="k-big">${esc(k.big)}</div>
+          <ul>${k.lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul>
+        </div>`).join('')}
+    </div>
+
+    <div class="section-title"><h3>날짜별 일정</h3></div>
+    ${I.timeline.map(t => `
+      <details class="tl" ${today === t.day ? 'open' : ''}>
+        <summary><span class="day-tag">${esc(t.day)}</span><div><strong>${esc(t.title)}</strong><small>${esc(t.date)}</small></div>${ICON.chev}</summary>
+        <ol>${t.items.map(([tm, tx]) => `<li><time>${esc(tm)}</time><span>${esc(tx)}</span></li>`).join('')}</ol>
+      </details>`).join('')}
+
+    <div class="section-title"><h3>바로 지도 열기</h3></div>
+    <div class="quick">
+      <a href="${mapUrl(I.hotel.q)}" target="_blank" rel="noopener">${ICON.pin}${esc(I.hotel.name)}</a>
+      ${I.places.map(p => `<a href="${mapUrl(p.q)}" target="_blank" rel="noopener">${ICON.pin}${esc(p.name)}</a>`).join('')}
+    </div>
+
+    <p class="credits">가게 사진은 대표 메뉴 예시이며 실제 매장과 다를 수 있어요. 영업시간 · 가격은 방문 전 확인하세요.<br>Photos: Wikimedia Commons — ${DATA.credits.map(esc).join(' · ')}</p>`;
+}
+
+/* ---------------- 티켓 (IndexedDB · 이 기기에만 저장) ---------------- */
+const CAT = {qr:['입국 QR','c-blue'], train:['열차','c-yellow'], tour:['투어','c-mint'], etc:['기타','c-pink']};
+let dbp = null;
+function db() {
+  if (dbp) return dbp;
+  dbp = new Promise((res, rej) => {
+    const r = indexedDB.open('tokyo2026', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('tickets', {keyPath:'id', autoIncrement:true});
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  });
+  return dbp;
+}
+async function tx(mode, fn) {
+  const d = await db();
+  return new Promise((res, rej) => {
+    const t = d.transaction('tickets', mode); const st = t.objectStore('tickets');
+    const out = fn(st); t.oncomplete = () => res(out && out.result); t.onerror = () => rej(t.error);
+  });
+}
+const allTickets = () => tx('readonly', st => st.getAll());
+const urls = [];
+async function renderTickets() {
+  urls.splice(0).forEach(URL.revokeObjectURL);
+  const list = (await allTickets()) || [];
+  const shown = list.filter(t => state.tCat === 'all' || t.cat === state.tCat).sort((a, b) => a.cat.localeCompare(b.cat) || a.id - b.id);
+  view.innerHTML = `
+    <div class="page-head"><div class="eyebrow">TICKETS</div><h2>티켓 · QR</h2></div>
+    <div class="t-add"><button class="btn-primary" id="addBtn">사진 올리기<span class="arrow">${ICON.plus}</span></button></div>
+    <div class="chips" style="top:66px">
+      <button class="chip ${state.tCat === 'all' ? 'on' : ''}" data-c="all">전체<small>${list.length}</small></button>
+      ${Object.entries(CAT).map(([k, [n]]) => `<button class="chip ${state.tCat === k ? 'on' : ''}" data-c="${k}">${n}<small>${list.filter(t => t.cat === k).length}</small></button>`).join('')}
+    </div>
+    ${shown.length ? `<div class="t-grid fade-in">${shown.map(t => { const u = URL.createObjectURL(t.blob); urls.push(u); return `
+      <button class="t-item" data-id="${t.id}"><div class="t-img"><img src="${u}" alt=""></div><small class="${CAT[t.cat][1]}">${CAT[t.cat][0]}</small><strong>${esc(t.title)}</strong></button>`; }).join('')}</div>`
+    : `<div class="t-empty fade-in"><div class="mascot"><span class="blob-w"></span><span class="blob-y"></span><i class="eyes"><b></b><b></b></i></div><strong>아직 올린 사진이 없어요</strong><p>Visit Japan Web 입국 QR, 나리타 익스프레스 예약권,<br>투어 바우처 캡처를 올려 두세요.</p></div>`}
+    <div class="privacy">${ICON.shield}<span>여기 올린 사진은 <b>이 폰 안에만</b> 저장되고 인터넷(깃허브)에는 올라가지 않아요. 가족 각자 본인 폰에서 올려 두세요. 사파리 '방문 기록 지우기'를 하면 같이 지워질 수 있어요.</span></div>`;
+  $('#addBtn').onclick = () => $('#fileIn').click();
+  view.querySelectorAll('.chip[data-c]').forEach(b => b.onclick = () => { state.tCat = b.dataset.c; renderTickets(); });
+  view.querySelectorAll('.t-item').forEach(b => b.onclick = () => openViewer(list.find(t => t.id === +b.dataset.id)));
+}
+let pending = [], pendCat = 'qr';
+$('#fileIn').addEventListener('change', e => {
+  pending = [...e.target.files]; e.target.value = '';
+  if (!pending.length) return;
+  $('#sheetPreview').innerHTML = pending.map(f => `<img src="${URL.createObjectURL(f)}" alt="">`).join('');
+  $('#tTitle').value = pending.length > 1 ? '' : pending[0].name.replace(/\.[^.]+$/, '').slice(0, 30);
+  pendCat = state.tCat !== 'all' ? state.tCat : 'qr';
+  $('#tCat').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === pendCat));
+  $('#sheet').hidden = false; setTimeout(() => $('#tTitle').focus(), 50);
+});
+$('#tCat').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; pendCat = b.dataset.v; $('#tCat').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); });
+$('#sheetCancel').onclick = () => { $('#sheet').hidden = true; pending = []; };
+$('#sheet').addEventListener('click', e => { if (e.target.id === 'sheet') $('#sheetCancel').click(); });
+$('#sheetForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const title = $('#tTitle').value.trim() || CAT[pendCat][0];
+  await tx('readwrite', st => { pending.forEach((f, i) => st.add({title: pending.length > 1 ? `${title} ${i + 1}` : title, cat: pendCat, blob: f, created: Date.now()})); });
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
+  $('#sheet').hidden = true; pending = []; renderTickets();
+});
+let viewing = null;
+function openViewer(t) {
+  viewing = t; $('#viewerTitle').textContent = t.title;
+  const u = URL.createObjectURL(t.blob); urls.push(u); $('#viewerImg').src = u; $('#viewer').hidden = false;
+}
+$('#viewerClose').onclick = () => { $('#viewer').hidden = true; viewing = null; };
+$('#viewerDelete').onclick = async () => {
+  if (!viewing || !confirm(`'${viewing.title}' 사진을 이 폰에서 지울까요?`)) return;
+  await tx('readwrite', st => st.delete(viewing.id)); $('#viewerClose').click(); renderTickets();
+};
+
+/* ---------------- 라우팅 ---------------- */
+function render() {
+  document.querySelectorAll('#tabbar button').forEach(b => b.classList.toggle('on', b.dataset.tab === state.tab));
+  if (state.tab === 'info') renderInfo();
+  else if (state.tab === 'ticket') renderTickets();
+  else renderList(state.tab);
+}
+document.querySelectorAll('#tabbar button').forEach(b => b.addEventListener('click', () => {
+  state.tab = b.dataset.tab; history.replaceState(null, '', '#' + state.tab); render(); window.scrollTo({top:0});
+}));
+function start() {
+  $('#lock').hidden = true; $('#app').hidden = false;
+  const h = location.hash.slice(1); if (['info','cafe','meal','drink','ticket'].includes(h)) state.tab = h;
+  render();
+}
+if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+tryRemembered().then(ok => { if (ok) start(); });
+})();
