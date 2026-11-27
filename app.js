@@ -213,7 +213,8 @@ async function drawRoute(route) {
   el.innerHTML = '';
   if (map) { map.remove(); map = null; }
   map = L.map(el, {zoomControl:false, attributionControl:true, scrollWheelZoom:false});
-  L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {maxZoom:19, subdomains:'abcd', attribution:'© OpenStreetMap © CARTO'}).addTo(map);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:19, attribution:'© OpenStreetMap'}).addTo(map);
+  el.querySelector('.leaflet-tile-pane').style.filter = 'saturate(.7) brightness(1.04)';
   const pts = route.map(p => [p.lat, p.lng]);
   L.polyline(pts, {color:'#111111', weight:3, opacity:.85, dashArray:'2 9', lineCap:'round'}).addTo(map);
   markers = route.map((p, i) => L.marker([p.lat, p.lng], {icon: L.divIcon({className:'', html:`<div class="pin" style="background:${PIN[i % 4]}">${i + 1}</div>`, iconSize:[34, 34], iconAnchor:[17, 17]})})
