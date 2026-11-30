@@ -110,7 +110,7 @@ function renderDays(days, dayFilter) {
 }
 
 /* ---------------- 탭 ---------------- */
-const state = {tab:'info', day:{cafe:null, meal:null, drink:null}, sDay:null, tCat:'all'};
+const state = {tab:'info', day:{cafe:null, meal:null, drink:null}, sDay:null, tCat:'all', food:'meal', wCat:'all'};
 const view = $('#view');
 
 function chips(key, days) {
@@ -125,14 +125,21 @@ function bindChips(key) {
     state.day[key] = b.dataset.day || null; render(); window.scrollTo({top:0, behavior:'smooth'});
   }));
 }
-const TITLES = {cafe:['CAFE','카페 · 디저트'], meal:['FOOD','식사'], drink:['NIGHT & DRINK','술 · 밤']};
-
-function renderList(key) {
-  const [eb, h] = TITLES[key];
-  let html = `<div class="page-head"><div class="eyebrow">${eb}</div><h2>${h}</h2></div>`;
-  html += chips(key, DATA[key]) + renderDays(DATA[key], state.day[key]);
-  view.innerHTML = html; bindChips(key);
+const FOOD_TABS = [['meal','식당'],['cafe','카페'],['drink','술'],['wanted','가고싶어요']];
+function renderFood() {
+  let html = `<div class="page-head"><div class="eyebrow">FOOD & PLACES</div><h2>식사</h2></div>
+    <div class="seg food-seg">${FOOD_TABS.map(([k, n]) => `<button data-f="${k}" class="${state.food === k ? 'on' : ''}">${n}</button>`).join('')}</div>`;
+  if (state.food === 'wanted') {
+    view.innerHTML = html + '<div id="wWrap"></div>'; bindFood(); renderWanted(); return;
+  }
+  const key = state.food;
+  view.innerHTML = html + chips(key, DATA[key]) + renderDays(DATA[key], state.day[key]);
+  bindChips(key); bindFood();
 }
+function bindFood() {
+  view.querySelectorAll('.food-seg button').forEach(b => b.onclick = () => { state.food = b.dataset.f; history.replaceState(null, '', '#' + b.dataset.f); render(); window.scrollTo({top:0}); });
+}
+
 function dday() {
   const start = new Date('2026-12-13T00:00:00+09:00'), end = new Date('2026-12-16T23:59:59+09:00'), now = new Date();
   if (now > end) return '여행 끝! 고생했어요';
@@ -170,30 +177,6 @@ function renderInfo() {
 
 
 function todayDay() { const s = new Date(new Date().toLocaleString('en-US',{timeZone:'Asia/Tokyo'})); const m = s.getMonth()+1, d = s.getDate(); return s.getFullYear() === 2026 && m === 12 && d >= 13 && d <= 16 ? 'DAY ' + (d - 12) : null; }
-function renderSchedule() {
-  const S = DATA.info.schedule;
-  if (state.sDay === null) state.sDay = todayDay() || 'DAY 1';
-  const cur = S.find(x => x.day === state.sDay) || S[0];
-  view.innerHTML = `
-    <div class="page-head"><div class="eyebrow">SCHEDULE</div><h2>여행 일정</h2></div>
-    <div class="chips">${S.map(x => `<button class="chip ${x.day === cur.day ? 'on' : ''}" data-s="${esc(x.day)}">${esc(x.day)}<small>${esc(x.date)}</small></button>`).join('')}</div>
-    <div class="sch-hero c-${cur.color} fade-in"><span class="day-tag">${esc(cur.day)}</span><h3>${esc(cur.title)}</h3><p>${esc(cur.date)}${todayDay() === cur.day ? ' · 오늘' : ''}</p>
-      <div class="deco"><span class="w"></span><i><b></b><b></b></i></div></div>
-    <ol class="sch fade-in">${cur.items.map(([t, h, d]) => `<li><time>${esc(t)}</time><div><strong>${esc(h)}</strong>${d ? `<span>${esc(d)}</span>` : ''}</div></li>`).join('')}</ol>
-    <div class="section-title"><h3>${esc(cur.day)} 동선 지도</h3></div>
-    <div class="route-card fade-in">
-      <div id="routeMap" class="route-map"><div class="map-loading">지도 불러오는 중…</div></div>
-      <div class="route-days">${S.map(x => `<button class="${x.day === cur.day ? 'on' : ''}" data-s="${esc(x.day)}">${esc(x.day.replace('DAY ', 'day'))}</button>`).join('')}</div>
-      <div class="stops">${(cur.route || []).map((p, i) => `
-        <button class="stop" data-i="${i}"><span class="num c-${['pink','yellow','mint','blue'][i % 4]}">${i + 1}</span><span class="st"><strong>${esc(p.name)}</strong><small>${esc(p.t)}</small></span>
-          <a class="go" href="${mapUrl(p.q)}" target="_blank" rel="noopener" aria-label="구글 지도">${ICON.arrow}</a></button>`).join('')}</div>
-    </div>`;
-  view.querySelectorAll('.route-days button').forEach(b => b.onclick = () => { state.sDay = b.dataset.s; renderSchedule(); setTimeout(() => $('#routeMap')?.scrollIntoView({block:'center'}), 60); });
-  drawRoute(cur.route || []);
-  view.querySelectorAll('.chip[data-s]').forEach(b => b.onclick = () => { state.sDay = b.dataset.s; renderSchedule(); window.scrollTo({top:0}); });
-}
-
-
 /* ---------------- 동선 지도 (Leaflet) ---------------- */
 let leafletP = null, map = null, markers = [];
 function loadLeaflet() {
@@ -207,7 +190,8 @@ function loadLeaflet() {
 }
 const PIN = ['#F08CA0', '#F5C94A', '#5DBB97', '#5EA8F0'];
 async function drawRoute(route) {
-  const el = $('#routeMap'); if (!el || !route.length) return;
+  const el = $('#routeMap'); if (!el) return;
+  if (!route.length) { el.innerHTML = '<div class="map-loading">표시할 장소가 없어요</div>'; return; }
   try { await loadLeaflet(); } catch (e) { el.innerHTML = '<div class="map-loading">지도를 불러오지 못했어요 · 인터넷 연결을 확인해 주세요</div>'; return; }
   if (!document.body.contains(el)) return;
   el.innerHTML = '';
@@ -218,7 +202,7 @@ async function drawRoute(route) {
   const pts = route.map(p => [p.lat, p.lng]);
   L.polyline(pts, {color:'#111111', weight:3, opacity:.85, dashArray:'2 9', lineCap:'round'}).addTo(map);
   markers = route.map((p, i) => L.marker([p.lat, p.lng], {icon: L.divIcon({className:'', html:`<div class="pin" style="background:${PIN[i % 4]}">${i + 1}</div>`, iconSize:[34, 34], iconAnchor:[17, 17]})})
-    .addTo(map).bindPopup(`<b>${esc(p.name)}</b><br><span>${esc(p.t)}</span><br><a href="${mapUrl(p.q)}" target="_blank" rel="noopener">구글 지도 열기 →</a>`));
+    .addTo(map).bindPopup(`<b>${esc(p.name)}</b><br><span>${esc(p.t)}</span><br><a href="${p.href || mapUrl(p.q)}" target="_blank" rel="noopener">구글 지도 열기 →</a>`));
   map.fitBounds(L.latLngBounds(pts), {padding:[36, 36]});
   L.control.zoom({position:'bottomright'}).addTo(map);
   view.querySelectorAll('.stop').forEach(b => b.addEventListener('click', e => {
@@ -301,7 +285,8 @@ $('#viewerDelete').onclick = async () => {
 
 
 /* ---------------- 가고싶어요 (WANTED 게시판) ---------------- */
-const W = {items: null, loading: false, err: ''};
+const W = {items: null, kv: null, loading: false, err: ''};
+const WCATS = {food:['식당','#F08CA0'], cafe:['카페','#F5C94A'], drink:['술','#5EA8F0'], place:['장소','#5DBB97']};
 const WKEY = 'tokyo2026.wanted.cache', WHO = 'tokyo2026.who';
 const wcfg = () => (DATA.wanted || {});
 const wReady = () => !!(wcfg().apiKey && wcfg().sheetUrl && wcfg().token);
@@ -311,6 +296,7 @@ async function wFetch() {
   try {
     const r = await fetch(`${wcfg().sheetUrl}?t=${encodeURIComponent(wcfg().token)}&_=${Date.now()}`);
     const j = await r.json(); if (j.error) throw new Error(j.error);
+    W.kv = j.kv || {};
     W.items = (j.items || []).sort((a, b) => String(b.created).localeCompare(String(a.created)));
     try { localStorage.setItem(WKEY, JSON.stringify(W.items)); } catch (e) {}
   } catch (e) {
@@ -335,10 +321,17 @@ async function gAuto(input) {
 }
 async function gDetail(id, withSession = true) {
   const q = withSession && sessTok ? `&sessionToken=${sessTok}` : '';
-  const r = await fetch(`https://places.googleapis.com/v1/places/${encodeURIComponent(id)}?languageCode=ko${q}`, {headers: gHead('id,displayName,formattedAddress,location,photos,googleMapsUri')});
+  const r = await fetch(`https://places.googleapis.com/v1/places/${encodeURIComponent(id)}?languageCode=ko${q}`, {headers: gHead('id,displayName,formattedAddress,location,photos,googleMapsUri,primaryType,types')});
   const j = await r.json(); if (j.error) throw new Error(j.error.message);
   if (withSession) sessTok = null;
-  return {placeId: j.id, name: j.displayName?.text || '', address: j.formattedAddress || '', lat: j.location?.latitude || '', lng: j.location?.longitude || '', photo: j.photos?.[0]?.name || '', mapsUri: j.googleMapsUri || ''};
+  return {placeId: j.id, name: j.displayName?.text || '', address: j.formattedAddress || '', lat: j.location?.latitude || '', lng: j.location?.longitude || '', photo: j.photos?.[0]?.name || '', mapsUri: j.googleMapsUri || '', cat: guessCat(j.primaryType, j.types)};
+}
+function guessCat(p, types) {
+  const t = [p || '', ...(types || [])].join(' ');
+  if (/bar|pub|izakaya|wine|night_club|liquor/.test(t)) return 'drink';
+  if (/cafe|coffee|bakery|dessert|tea|ice_cream|confectionery/.test(t)) return 'cafe';
+  if (/restaurant|food|meal|ramen|sushi|steak|diner|barbecue/.test(t)) return 'food';
+  return 'place';
 }
 const tilt = s => ((hash(String(s)) % 7) - 3) * 0.8;
 function poster(it, i) {
@@ -347,29 +340,32 @@ function poster(it, i) {
     <i class="tack t${hash(String(it.id)) % 3}"></i>
     <span class="wp-title">WANTED</span>
     <span class="wp-sub">· 가고 싶어요 ·</span>
-    <span class="wp-photo">${img}</span>
+    <span class="wp-photo">${img}<span class="wp-stamp" style="--c:${WCATS[it.cat || 'food'][1]}">${WCATS[it.cat || 'food'][0]}</span></span>
     <strong class="wp-name">${esc(it.name)}</strong>
     ${it.note ? `<span class="wp-note">“${esc(it.note)}”</span>` : ''}
     <span class="wp-reward">★ ${esc(it.who || '익명')} ★</span>
   </button>`;
 }
 async function renderWanted(refetch = true) {
-  view.innerHTML = `
-    <div class="page-head"><div class="eyebrow">WANTED</div><h2>가고싶어요</h2></div>
+  const wrap = $('#wWrap'); if (!wrap) return;
+  wrap.innerHTML = `
     <div class="board-top"><button class="btn-primary" id="wAdd">수배 전단 붙이기<span class="arrow">${ICON.plus}</span></button></div>
+    <div class="chips wchips"><button class="chip ${state.wCat === 'all' ? 'on' : ''}" data-w="all">전체</button>${Object.entries(WCATS).map(([k, [n]]) => `<button class="chip ${state.wCat === k ? 'on' : ''}" data-w="${k}">${n}</button>`).join('')}</div>
     <div class="board" id="board">${wReady() ? (W.items ? '' : '<p class="board-msg">게시판 불러오는 중…</p>') : `
       <div class="board-msg"><b>아직 게시판이 연결되지 않았어요</b><br>구글 지도 API 키와 구글 시트를 연결하면<br>가족 모두가 같이 쓸 수 있어요.</div>`}</div>`;
   $('#wAdd').onclick = () => wReady() ? openWantedSheet() : alert('아직 연결 전이에요. 연결이 끝나면 사용할 수 있어요.');
+  wrap.querySelectorAll('.chip[data-w]').forEach(b => b.onclick = () => { state.wCat = b.dataset.w; wrap.querySelectorAll('.chip[data-w]').forEach(x => x.classList.toggle('on', x === b)); drawBoard(); });
   if (!wReady()) return;
   if (W.items) drawBoard();
-  if (refetch) { await wFetch(); if (state.tab === 'wanted') drawBoard(); }
+  if (refetch) { await wFetch(); if (state.tab === 'food' && state.food === 'wanted') drawBoard(); }
 }
 function drawBoard() {
   const b = $('#board'); if (!b) return;
-  const items = W.items || [];
+  const all = W.items || [];
+  const items = state.wCat === 'all' ? all : all.filter(x => (x.cat || 'food') === state.wCat);
   b.innerHTML = (W.err ? `<p class="board-msg small">${W.err} · 저장된 목록을 보여줘요</p>` : '') +
     (items.length ? `<div class="wp-grid">${items.map(poster).join('')}</div>` :
-      `<p class="board-msg"><b>아직 붙은 전단이 없어요</b><br>가고 싶은 곳을 처음으로 붙여 보세요!</p>`);
+      `<p class="board-msg"><b>${all.length ? '이 종류의 전단은 아직 없어요' : '아직 붙은 전단이 없어요'}</b><br>가고 싶은 곳을 붙여 보세요!</p>`);
   b.querySelectorAll('.wp').forEach(el => el.onclick = () => openWantedDetail(items.find(x => String(x.id) === el.dataset.id)));
   b.querySelectorAll('img[data-wid]').forEach(img => img.addEventListener('error', () => refreshPhoto(img), {once: true}));
 }
@@ -420,9 +416,11 @@ async function pickPlace(id) {
   $('#wPrev', s).innerHTML = `
     <div class="w-preview">${wPick.photo ? `<img src="${photoUrl(wPick.photo, 640)}" alt="">` : '<div class="wp-noimg">NO PHOTO</div>'}
       <div><strong>${esc(wPick.name)}</strong><small>${esc(wPick.address)}</small></div></div>
+    <label>종류<div class="seg" id="wCatSel">${Object.entries(WCATS).map(([k, [n]]) => `<button type="button" data-c="${k}" class="${k === wPick.cat ? 'on' : ''}">${n}</button>`).join('')}</div></label>
     <label>내 이름<input id="wWho" maxlength="12" placeholder="예: 엄마" value="${esc(localStorage.getItem(WHO) || '')}"></label>
     <label>한마디 (선택)<input id="wNote" maxlength="40" placeholder="예: 여기 디저트 꼭 먹고 싶어!"></label>
     <div class="sheet-actions"><button type="button" class="btn-ghost" id="wCancel">취소</button><button type="button" class="btn-primary" id="wSave">전단 붙이기</button></div>`;
+  $('#wCatSel', s).addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; wPick.cat = b.dataset.c; $('#wCatSel', s).querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); });
   $('#wCancel', s).onclick = closeWSheet;
   $('#wSave', s).onclick = async () => {
     const who = $('#wWho', s).value.trim(); if (!who) { $('#wWho', s).focus(); return; }
@@ -446,8 +444,14 @@ function openWantedDetail(it) {
       <p class="w-addr">${esc(it.address)}</p>
       ${it.note ? `<p class="w-quote">“${esc(it.note)}”</p>` : ''}
       <p class="w-by">${esc(it.who || '익명')} · ${esc(String(it.created).slice(5, 10).replace('-', '/'))}</p>
+      <div class="seg" id="wCatEdit">${Object.entries(WCATS).map(([k, [n]]) => `<button type="button" data-c="${k}" class="${k === (it.cat || 'food') ? 'on' : ''}">${n}</button>`).join('')}</div>
     </div>
     <div class="sheet-actions"><button type="button" class="btn-ghost" id="wDel">떼기</button><a class="btn-primary" href="${maps}" target="_blank" rel="noopener">구글 지도 열기<span class="arrow">${ICON.arrow}</span></a></div>`);
+  $('#wCatEdit', s).addEventListener('click', async e => {
+    const b = e.target.closest('button'); if (!b || b.dataset.c === (it.cat || 'food')) return;
+    const prev = it.cat; it.cat = b.dataset.c; $('#wCatEdit', s).querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); drawBoard();
+    try { await wPost({action:'cat', id: it.id, cat: it.cat}); } catch (err) { it.cat = prev; drawBoard(); alert('종류를 바꾸지 못했어요. 구글 시트 스크립트를 새 버전으로 배포했는지 확인해 주세요.'); }
+  });
   $('#wDel', s).onclick = async () => {
     if (!confirm(`'${it.name}' 전단을 떼어낼까요? 가족 모두의 게시판에서 사라져요.`)) return;
     try { await wPost({action:'delete', id: it.id}); W.items = W.items.filter(x => x.id !== it.id); closeWSheet(); drawBoard(); }
@@ -455,22 +459,177 @@ function openWantedDetail(it) {
   };
 }
 
+/* ---------------- 일정 (편집 · 가족 공유) ---------------- */
+const SKEY = 'tokyo2026.sched';
+let SCHED = null, SCHED_UPD = '', schedFetchedAt = 0;
+const toItem = it => Array.isArray(it) ? {t: it[0] || '', h: it[1] || '', d: it[2] || ''} : it;
+function schedDefault() {
+  return DATA.info.schedule.map(d => ({day: d.day, date: d.date, title: d.title, color: d.color, items: d.items.map(toItem)}));
+}
+function loadSched() {
+  if (SCHED) return SCHED;
+  try { const c = JSON.parse(localStorage.getItem(SKEY) || 'null'); if (c && Array.isArray(c.days)) { SCHED = c.days; SCHED_UPD = c.updated || ''; } } catch (e) {}
+  if (!SCHED) SCHED = schedDefault();
+  return SCHED;
+}
+const keepSched = () => { try { localStorage.setItem(SKEY, JSON.stringify({days: SCHED, updated: SCHED_UPD})); } catch (e) {} };
+function applyRemoteSched(kv) {
+  const r = kv && kv.schedule; if (!r || r.updated === SCHED_UPD) return false;
+  try { SCHED = JSON.parse(r.value); SCHED_UPD = r.updated; keepSched(); return true; } catch (e) { return false; }
+}
+async function saveSched() {
+  keepSched();
+  if (!wReady()) return true;
+  try {
+    const r = await wPost({action:'setkv', key:'schedule', value: JSON.stringify(SCHED), who: localStorage.getItem(WHO) || ''});
+    SCHED_UPD = r.updated; keepSched(); return true;
+  } catch (e) { return false; }
+}
+async function syncSched() {
+  if (!wReady() || Date.now() - schedFetchedAt < 20000) return;
+  schedFetchedAt = Date.now();
+  await wFetch();
+  if (applyRemoteSched(W.kv) && state.tab === 'schedule' && !$('#wSheet:not([hidden])')) renderSchedule(false);
+}
+const tKey = t => { const m = String(t).match(/(\d{1,2}):(\d{2})/); return m ? (+m[1]) * 60 + (+m[2]) : null; };
+const KIND = {meal:'식사', spot:'쇼핑 · 관광', etc:'기타'};
+function itemKind(it) {
+  if (it.kind) return it.kind;
+  const s = `${it.h} ${it.d || ''}`;
+  if (/아침|조식|점심|저녁|식사|브런치|야식|테이크아웃/.test(s)) return 'meal';
+  if (/쇼핑|관광|구경|산책|야경|거리|굿즈|자유|카페|디저트|신사|굿즈|사진/.test(s)) return 'spot';
+  return 'etc';
+}
+function placeHref(p) {
+  if (p.mapsUri) return p.mapsUri;
+  if (p.placeId) return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p.name)}&query_place_id=${encodeURIComponent(p.placeId)}`;
+  return mapUrl(p.q || p.name);
+}
+function dayRoute(dayName, items) {
+  const base = ((DATA.info.schedule.find(d => d.day === dayName) || {}).route || []).map(p => ({...p, k: tKey(p.t)}));
+  const extra = items.filter(it => it.place && it.place.lat && it.place.lng).map(it => ({t: it.t, name: it.place.name, lat: +it.place.lat, lng: +it.place.lng, q: it.place.q || it.place.name, href: placeHref(it.place), k: tKey(it.t)}));
+  return [...base, ...extra].map((p, i) => ({...p, i})).sort((a, b) => ((a.k ?? 1e4) - (b.k ?? 1e4)) || a.i - b.i);
+}
+function renderSchedule(sync = true) {
+  const S = loadSched();
+  if (state.sDay === null) state.sDay = todayDay() || 'DAY 1';
+  const cur = S.find(x => x.day === state.sDay) || S[0];
+  const route = dayRoute(cur.day, cur.items);
+  view.innerHTML = `
+    <div class="page-head"><div class="eyebrow">SCHEDULE</div><h2>여행 일정</h2></div>
+    <div class="chips">${S.map(x => `<button class="chip ${x.day === cur.day ? 'on' : ''}" data-s="${esc(x.day)}">${esc(x.day)}<small>${esc(x.date)}</small></button>`).join('')}</div>
+    <div class="sch-hero c-${cur.color} fade-in"><span class="day-tag">${esc(cur.day)}</span><h3>${esc(cur.title)}</h3><p>${esc(cur.date)}${todayDay() === cur.day ? ' · 오늘' : ''}</p>
+      <div class="deco"><span class="w"></span><i><b></b><b></b></i></div></div>
+    <p class="sch-tip">일정을 누르면 수정하거나 식당 · 장소를 고를 수 있어요</p>
+    <ol class="sch fade-in">${cur.items.map((it, i) => `<li><time>${esc(it.t)}</time><div class="sch-it" data-i="${i}" role="button" tabindex="0">
+        <strong>${esc(it.h)}</strong>${it.d ? `<span>${esc(it.d)}</span>` : ''}
+        ${it.place ? `<a class="sch-place" href="${placeHref(it.place)}" target="_blank" rel="noopener">${ICON.pin}${esc(it.place.name)}</a>` : ''}
+      </div></li>`).join('')}</ol>
+    <div class="sch-actions"><button class="btn-ghost" id="sAdd">${ICON.plus} 일정 추가</button><button class="sch-reset" id="sReset">원래 일정으로 되돌리기</button></div>
+    <div class="section-title"><h3>${esc(cur.day)} 동선 지도</h3></div>
+    <div class="route-card fade-in">
+      <div id="routeMap" class="route-map"><div class="map-loading">지도 불러오는 중…</div></div>
+      <div class="route-days">${S.map(x => `<button class="${x.day === cur.day ? 'on' : ''}" data-s="${esc(x.day)}">${esc(x.day.replace('DAY ', 'day'))}</button>`).join('')}</div>
+      <div class="stops">${route.map((p, i) => `
+        <button class="stop" data-i="${i}"><span class="num c-${['pink','yellow','mint','blue'][i % 4]}">${i + 1}</span><span class="st"><strong>${esc(p.name)}</strong><small>${esc(p.t)}</small></span>
+          <a class="go" href="${p.href || mapUrl(p.q)}" target="_blank" rel="noopener" aria-label="구글 지도">${ICON.arrow}</a></button>`).join('')}</div>
+    </div>`;
+  view.querySelectorAll('.route-days button').forEach(b => b.onclick = () => { state.sDay = b.dataset.s; renderSchedule(false); setTimeout(() => $('#routeMap')?.scrollIntoView({block:'center'}), 60); });
+  view.querySelectorAll('.chip[data-s]').forEach(b => b.onclick = () => { state.sDay = b.dataset.s; renderSchedule(false); window.scrollTo({top:0}); });
+  view.querySelectorAll('.sch-it').forEach(el => el.addEventListener('click', e => { if (e.target.closest('a')) return; openItemEditor(cur, +el.dataset.i); }));
+  $('#sAdd').onclick = () => openItemEditor(cur, -1);
+  $('#sReset').onclick = async () => {
+    if (!confirm('모든 날짜의 일정을 처음 일정표 상태로 되돌릴까요? 가족 모두에게 적용돼요.')) return;
+    SCHED = schedDefault(); renderSchedule(false); if (!(await saveSched())) alert('저장하지 못했어요. 인터넷 연결을 확인해 주세요.');
+  };
+  drawRoute(route);
+  if (sync) syncSched();
+}
+
+/* 후보 목록 */
+function mealCandidates(dayName) {
+  const out = [];
+  const days = [...DATA.meal].sort((a, b) => (b.day === dayName) - (a.day === dayName));
+  days.forEach(d => d.slots.forEach(s => s.items.forEach(it => out.push({src:`식당 · ${d.day}`, name: it.name, sub: it.menu, q: it.q, img: it.img, ph: it.ph}))));
+  const wl = (W.items || []).filter(x => ['food','drink'].includes(x.cat || 'food')).map(x => ({src:`가고싶어요 · ${WCATS[x.cat || 'food'][0]}`, name: x.name, sub: x.note || x.address, placeId: x.placeId, mapsUri: x.mapsUri, lat: x.lat, lng: x.lng, photo: x.photo, wanted: true}));
+  return [...wl, ...out];
+}
+function spotCandidates() {
+  return (W.items || []).filter(x => ['cafe','place'].includes(x.cat)).map(x => ({src:`가고싶어요 · ${WCATS[x.cat][0]}`, name: x.name, sub: x.note || x.address, placeId: x.placeId, mapsUri: x.mapsUri, lat: x.lat, lng: x.lng, photo: x.photo, wanted: true}));
+}
+function candThumb(c) {
+  if (c.photo) return `<img src="${photoUrl(c.photo, 160)}" alt="" loading="lazy">`;
+  if (c.img) return `<img src="${esc(c.img)}" alt="" loading="lazy">`;
+  return `<span class="cand-ph">${esc((c.ph && c.ph[0]) || c.name.slice(0, 2))}</span>`;
+}
+function openItemEditor(day, idx) {
+  const isNew = idx < 0;
+  const it = isNew ? {t:'', h:'', d:''} : {...day.items[idx]};
+  let kind = isNew ? 'etc' : itemKind(it);
+  let pick = it.place || null;
+  const s = wSheet(`
+    <h3>${isNew ? '일정 추가' : '일정 수정'} <small class="w-day">${esc(day.day)}</small></h3>
+    <div class="e-row"><label class="e-time">시간<input id="eT" value="${esc(it.t)}" placeholder="12:00"></label><label class="e-title">할 일<input id="eH" value="${esc(it.h)}" placeholder="예: 점심"></label></div>
+    <label>메모<input id="eD" value="${esc(it.d || '')}" placeholder="장소 · 참고 사항"></label>
+    <label>종류<div class="seg" id="eKind">${Object.entries(KIND).map(([k, n]) => `<button type="button" data-k="${k}" class="${k === kind ? 'on' : ''}">${n}</button>`).join('')}</div></label>
+    <div id="eCandWrap"></div>
+    <div class="sheet-actions">${isNew ? '<button type="button" class="btn-ghost" id="eCancel">취소</button>' : '<button type="button" class="btn-ghost" id="eDel">삭제</button>'}<button type="button" class="btn-primary" id="eSave">저장</button></div>`);
+  const drawCands = () => {
+    const wrap = $('#eCandWrap', s);
+    if (kind === 'etc') { wrap.innerHTML = pick ? `<div class="cand-picked">${ICON.pin}${esc(pick.name)} <button type="button" id="eUnpick">빼기</button></div>` : ''; const u = $('#eUnpick', s); if (u) u.onclick = () => { pick = null; drawCands(); }; return; }
+    const list = kind === 'meal' ? mealCandidates(day.day) : spotCandidates();
+    const empty = kind === 'meal' ? '' : `<p class="w-empty">가고싶어요에 <b>카페 · 장소</b>로 붙인 전단이 아직 없어요. 식사 탭 → 가고싶어요에서 먼저 붙여 주세요.</p>`;
+    wrap.innerHTML = `<div class="cand-head">${kind === 'meal' ? '식당 · 가고싶어요(식당 · 술)' : '가고싶어요(카페 · 장소)'}에서 고르기</div>
+      <div class="cand-list">
+        <button type="button" class="cand ${!pick ? 'on' : ''}" data-c="-1"><span class="cand-ph none">—</span><span class="cand-t"><strong>선택 안 함</strong><small>장소 없이 두기</small></span></button>
+        ${list.map((c, i) => `<button type="button" class="cand ${pick && pick.name === c.name ? 'on' : ''}" data-c="${i}">${candThumb(c)}<span class="cand-t"><strong>${esc(c.name)}</strong><small>${esc(c.src)}${c.sub ? ' · ' + esc(c.sub) : ''}</small></span></button>`).join('')}
+      </div>${list.length ? '' : empty}`;
+    wrap.querySelectorAll('.cand').forEach(b => b.onclick = () => {
+      const i = +b.dataset.c;
+      if (i < 0) pick = null;
+      else { const c = list[i]; pick = {name: c.name, q: c.q || c.name, placeId: c.placeId || '', mapsUri: c.mapsUri || '', lat: c.lat || '', lng: c.lng || '', photo: c.photo || '', img: c.img || ''};
+        const h = $('#eH', s); if (!h.value.trim()) h.value = kind === 'meal' ? '식사' : '관광'; }
+      wrap.querySelectorAll('.cand').forEach(x => x.classList.toggle('on', x === b));
+    });
+  };
+  $('#eKind', s).addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; kind = b.dataset.k; $('#eKind', s).querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); drawCands(); });
+  drawCands();
+  if (!W.items && wReady()) wFetch().then(() => { if (!s.hidden) drawCands(); });
+  const done = async () => { closeWSheet(); renderSchedule(false); if (!(await saveSched())) alert('이 폰에는 저장됐지만 가족 공유 저장은 실패했어요. 인터넷 연결을 확인해 주세요.'); };
+  $('#eSave', s).onclick = () => {
+    const nt = $('#eT', s).value.trim(), nh = $('#eH', s).value.trim();
+    if (!nh && !pick) { $('#eH', s).focus(); return; }
+    const item = {t: nt, h: nh || pick.name, d: $('#eD', s).value.trim(), kind};
+    if (pick) item.place = pick;
+    if (isNew) {
+      const k = tKey(nt); let at = day.items.length;
+      if (k !== null) { const j = day.items.findIndex(x => (tKey(x.t) ?? -1) > k); if (j >= 0) at = j; }
+      day.items.splice(at, 0, item);
+    } else day.items[idx] = item;
+    done();
+  };
+  if (isNew) $('#eCancel', s).onclick = closeWSheet;
+  else $('#eDel', s).onclick = () => { if (!confirm(`'${it.h}' 일정을 지울까요?`)) return; day.items.splice(idx, 1); done(); };
+}
+
 /* ---------------- 라우팅 ---------------- */
 function render() {
   document.querySelectorAll('#tabbar button').forEach(b => b.classList.toggle('on', b.dataset.tab === state.tab));
   if (state.tab === 'info') renderInfo();
   else if (state.tab === 'schedule') renderSchedule();
-  else if (state.tab === 'wanted') renderWanted();
   else if (state.tab === 'ticket') renderTickets();
-  else renderList(state.tab);
+  else renderFood();
 }
 document.querySelectorAll('#tabbar button').forEach(b => b.addEventListener('click', () => {
-  state.tab = b.dataset.tab; history.replaceState(null, '', '#' + state.tab); render(); window.scrollTo({top:0});
+  state.tab = b.dataset.tab; history.replaceState(null, '', '#' + (state.tab === 'food' ? state.food : state.tab)); render(); window.scrollTo({top:0});
 }));
 function start() {
   $('#lock').hidden = true; $('#app').hidden = false;
-  const h = location.hash.slice(1); if (['info','schedule','cafe','meal','drink','wanted','ticket'].includes(h)) state.tab = h;
+  const h = location.hash.slice(1);
+  if (['info','schedule','ticket'].includes(h)) state.tab = h;
+  else if (['meal','cafe','drink','wanted','food'].includes(h)) { state.tab = 'food'; if (h !== 'food') state.food = h; }
   render();
+  if (wReady()) wFetch().then(() => { if (applyRemoteSched(W.kv) && state.tab === 'schedule') renderSchedule(false); });
 }
 if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 tryRemembered().then(ok => { if (ok) start(); });
