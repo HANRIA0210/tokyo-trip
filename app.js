@@ -125,7 +125,7 @@ function bindChips(key) {
     state.day[key] = b.dataset.day || null; render(); window.scrollTo({top:0, behavior:'smooth'});
   }));
 }
-const FOOD_TABS = [['meal','식당'],['cafe','카페'],['drink','술'],['wanted','가고싶어요']];
+const FOOD_TABS = [['meal','식당'],['cafe','카페'],['drink','술']];
 function renderFood() {
   let html = `<div class="page-head"><div class="eyebrow">FOOD & PLACES</div><h2>식사</h2></div>
     <div class="seg food-seg">${FOOD_TABS.map(([k, n]) => `<button data-f="${k}" class="${state.food === k ? 'on' : ''}">${n}</button>`).join('')}</div>`;
@@ -357,7 +357,7 @@ async function renderWanted(refetch = true) {
   wrap.querySelectorAll('.chip[data-w]').forEach(b => b.onclick = () => { state.wCat = b.dataset.w; wrap.querySelectorAll('.chip[data-w]').forEach(x => x.classList.toggle('on', x === b)); drawBoard(); });
   if (!wReady()) return;
   if (W.items) drawBoard();
-  if (refetch) { await wFetch(); if (state.tab === 'food' && state.food === 'wanted') drawBoard(); }
+  if (refetch) { await wFetch(); if (state.tab === 'wanted' || (state.tab === 'food' && state.food === 'wanted')) drawBoard(); }
 }
 function drawBoard() {
   const b = $('#board'); if (!b) return;
@@ -618,6 +618,7 @@ function render() {
   if (state.tab === 'info') renderInfo();
   else if (state.tab === 'schedule') renderSchedule();
   else if (state.tab === 'ticket') renderTickets();
+  else if (state.tab === 'wanted') { view.innerHTML = `<div class="page-head"><div class="eyebrow">WANTED</div><h2>가고싶어요</h2></div><div id="wWrap"></div>`; renderWanted(); }
   else renderFood();
 }
 document.querySelectorAll('#tabbar button').forEach(b => b.addEventListener('click', () => {
@@ -626,8 +627,9 @@ document.querySelectorAll('#tabbar button').forEach(b => b.addEventListener('cli
 function start() {
   $('#lock').hidden = true; $('#app').hidden = false;
   const h = location.hash.slice(1);
-  if (['info','schedule','ticket'].includes(h)) state.tab = h;
-  else if (['meal','cafe','drink','wanted','food'].includes(h)) { state.tab = 'food'; if (h !== 'food') state.food = h; }
+  if (['info','schedule','ticket','wanted'].includes(h)) state.tab = h;
+  else if (['meal','cafe','drink','food'].includes(h)) { state.tab = 'food'; if (h !== 'food') state.food = h; }
+  if (state.food === 'wanted') state.food = 'meal';
   render();
   if (wReady()) wFetch().then(() => { if (applyRemoteSched(W.kv) && state.tab === 'schedule') renderSchedule(false); });
 }
