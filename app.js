@@ -299,11 +299,168 @@ $('#viewerDelete').onclick = async () => {
   await tx('readwrite', st => st.delete(viewing.id)); $('#viewerClose').click(); renderTickets();
 };
 
+
+/* ---------------- 가고싶어요 (WANTED 게시판) ---------------- */
+const W = {items: null, loading: false, err: ''};
+const WKEY = 'tokyo2026.wanted.cache', WHO = 'tokyo2026.who';
+const wcfg = () => (DATA.wanted || {});
+const wReady = () => !!(wcfg().apiKey && wcfg().sheetUrl && wcfg().token);
+const photoUrl = (name, w = 480) => `https://places.googleapis.com/v1/${name}/media?maxWidthPx=${w}&key=${encodeURIComponent(wcfg().apiKey)}`;
+async function wFetch() {
+  W.loading = true; W.err = '';
+  try {
+    const r = await fetch(`${wcfg().sheetUrl}?t=${encodeURIComponent(wcfg().token)}&_=${Date.now()}`);
+    const j = await r.json(); if (j.error) throw new Error(j.error);
+    W.items = (j.items || []).sort((a, b) => String(b.created).localeCompare(String(a.created)));
+    try { localStorage.setItem(WKEY, JSON.stringify(W.items)); } catch (e) {}
+  } catch (e) {
+    W.err = '게시판을 불러오지 못했어요';
+    if (!W.items) { try { W.items = JSON.parse(localStorage.getItem(WKEY) || '[]'); } catch (x) { W.items = []; } }
+  }
+  W.loading = false;
+}
+async function wPost(body) {
+  const r = await fetch(wcfg().sheetUrl, {method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body: JSON.stringify({...body, t: wcfg().token})});
+  const j = await r.json(); if (j.error) throw new Error(j.error); return j;
+}
+const gHead = mask => ({'Content-Type':'application/json', 'X-Goog-Api-Key': wcfg().apiKey, ...(mask ? {'X-Goog-FieldMask': mask} : {})});
+let sessTok = null;
+async function gAuto(input) {
+  if (!sessTok) sessTok = crypto.randomUUID();
+  const r = await fetch('https://places.googleapis.com/v1/places:autocomplete', {method:'POST', headers: gHead(), body: JSON.stringify({
+    input, languageCode:'ko', sessionToken: sessTok,
+    locationBias:{circle:{center:{latitude:35.6812, longitude:139.7671}, radius:50000}}})});
+  const j = await r.json(); if (j.error) throw new Error(j.error.message);
+  return (j.suggestions || []).filter(s => s.placePrediction).map(s => ({id: s.placePrediction.placeId, main: s.placePrediction.structuredFormat?.mainText?.text || s.placePrediction.text?.text, sub: s.placePrediction.structuredFormat?.secondaryText?.text || ''}));
+}
+async function gDetail(id, withSession = true) {
+  const q = withSession && sessTok ? `&sessionToken=${sessTok}` : '';
+  const r = await fetch(`https://places.googleapis.com/v1/places/${encodeURIComponent(id)}?languageCode=ko${q}`, {headers: gHead('id,displayName,formattedAddress,location,photos,googleMapsUri')});
+  const j = await r.json(); if (j.error) throw new Error(j.error.message);
+  if (withSession) sessTok = null;
+  return {placeId: j.id, name: j.displayName?.text || '', address: j.formattedAddress || '', lat: j.location?.latitude || '', lng: j.location?.longitude || '', photo: j.photos?.[0]?.name || '', mapsUri: j.googleMapsUri || ''};
+}
+const tilt = s => ((hash(String(s)) % 7) - 3) * 0.8;
+function poster(it, i) {
+  const img = it.photo ? `<img src="${photoUrl(it.photo)}" alt="" loading="lazy" data-wid="${esc(it.id)}">` : `<div class="wp-noimg">NO PHOTO</div>`;
+  return `<button class="wp" data-id="${esc(it.id)}" style="--tilt:${tilt(it.id)}deg">
+    <i class="tack t${hash(String(it.id)) % 3}"></i>
+    <span class="wp-title">WANTED</span>
+    <span class="wp-sub">· 가고 싶어요 ·</span>
+    <span class="wp-photo">${img}</span>
+    <strong class="wp-name">${esc(it.name)}</strong>
+    ${it.note ? `<span class="wp-note">“${esc(it.note)}”</span>` : ''}
+    <span class="wp-reward">★ ${esc(it.who || '익명')} ★</span>
+  </button>`;
+}
+async function renderWanted(refetch = true) {
+  view.innerHTML = `
+    <div class="page-head"><div class="eyebrow">WANTED</div><h2>가고싶어요</h2></div>
+    <div class="board-top"><button class="btn-primary" id="wAdd">수배 전단 붙이기<span class="arrow">${ICON.plus}</span></button></div>
+    <div class="board" id="board">${wReady() ? (W.items ? '' : '<p class="board-msg">게시판 불러오는 중…</p>') : `
+      <div class="board-msg"><b>아직 게시판이 연결되지 않았어요</b><br>구글 지도 API 키와 구글 시트를 연결하면<br>가족 모두가 같이 쓸 수 있어요.</div>`}</div>`;
+  $('#wAdd').onclick = () => wReady() ? openWantedSheet() : alert('아직 연결 전이에요. 연결이 끝나면 사용할 수 있어요.');
+  if (!wReady()) return;
+  if (W.items) drawBoard();
+  if (refetch) { await wFetch(); if (state.tab === 'wanted') drawBoard(); }
+}
+function drawBoard() {
+  const b = $('#board'); if (!b) return;
+  const items = W.items || [];
+  b.innerHTML = (W.err ? `<p class="board-msg small">${W.err} · 저장된 목록을 보여줘요</p>` : '') +
+    (items.length ? `<div class="wp-grid">${items.map(poster).join('')}</div>` :
+      `<p class="board-msg"><b>아직 붙은 전단이 없어요</b><br>가고 싶은 곳을 처음으로 붙여 보세요!</p>`);
+  b.querySelectorAll('.wp').forEach(el => el.onclick = () => openWantedDetail(items.find(x => String(x.id) === el.dataset.id)));
+  b.querySelectorAll('img[data-wid]').forEach(img => img.addEventListener('error', () => refreshPhoto(img), {once: true}));
+}
+async function refreshPhoto(img) {
+  const it = (W.items || []).find(x => String(x.id) === img.dataset.wid); if (!it || !it.placeId) return;
+  try {
+    const d = await gDetail(it.placeId, false);
+    if (d.photo && d.photo !== it.photo) { it.photo = d.photo; img.src = photoUrl(d.photo); wPost({action:'photo', id: it.id, photo: d.photo}).catch(() => {}); }
+  } catch (e) {}
+}
+
+/* 전단 붙이기 시트 */
+let wPick = null;
+function wSheet(html) {
+  let s = $('#wSheet');
+  if (!s) { s = document.createElement('div'); s.id = 'wSheet'; s.className = 'sheet'; document.body.appendChild(s);
+    s.addEventListener('click', e => { if (e.target === s) closeWSheet(); }); }
+  s.innerHTML = `<div class="sheet-card w-sheet"><div class="sheet-handle"></div>${html}</div>`; s.hidden = false; return s;
+}
+function closeWSheet() { const s = $('#wSheet'); if (s) s.hidden = true; wPick = null; }
+function openWantedSheet() {
+  wPick = null;
+  const s = wSheet(`
+    <h3>가고 싶은 곳 검색</h3>
+    <input id="wq" placeholder="가게 · 장소 이름 (예: 이치란 시부야)" autocomplete="off">
+    <div id="wRes" class="w-res"></div>
+    <div id="wPrev"></div>`);
+  const q = $('#wq', s); let tmr = null, seq = 0;
+  setTimeout(() => q.focus(), 60);
+  q.addEventListener('input', () => {
+    clearTimeout(tmr); const v = q.value.trim();
+    if (v.length < 2) { $('#wRes', s).innerHTML = ''; return; }
+    tmr = setTimeout(async () => {
+      const my = ++seq;
+      try {
+        const list = await gAuto(v); if (my !== seq) return;
+        $('#wRes', s).innerHTML = list.length ? list.map(x => `<button class="w-opt" data-id="${esc(x.id)}"><strong>${esc(x.main)}</strong><small>${esc(x.sub)}</small></button>`).join('') : '<p class="w-empty">검색 결과가 없어요</p>';
+        $('#wRes', s).querySelectorAll('.w-opt').forEach(b => b.onclick = () => pickPlace(b.dataset.id));
+      } catch (e) { $('#wRes', s).innerHTML = `<p class="w-empty">검색이 안 돼요 (${esc(e.message)})</p>`; }
+    }, 280);
+  });
+}
+async function pickPlace(id) {
+  const s = $('#wSheet'); $('#wRes', s).innerHTML = '<p class="w-empty">불러오는 중…</p>';
+  try { wPick = await gDetail(id); } catch (e) { $('#wRes', s).innerHTML = `<p class="w-empty">장소 정보를 못 불러왔어요</p>`; return; }
+  $('#wRes', s).innerHTML = '';
+  $('#wq', s).value = wPick.name;
+  $('#wPrev', s).innerHTML = `
+    <div class="w-preview">${wPick.photo ? `<img src="${photoUrl(wPick.photo, 640)}" alt="">` : '<div class="wp-noimg">NO PHOTO</div>'}
+      <div><strong>${esc(wPick.name)}</strong><small>${esc(wPick.address)}</small></div></div>
+    <label>내 이름<input id="wWho" maxlength="12" placeholder="예: 엄마" value="${esc(localStorage.getItem(WHO) || '')}"></label>
+    <label>한마디 (선택)<input id="wNote" maxlength="40" placeholder="예: 여기 디저트 꼭 먹고 싶어!"></label>
+    <div class="sheet-actions"><button type="button" class="btn-ghost" id="wCancel">취소</button><button type="button" class="btn-primary" id="wSave">전단 붙이기</button></div>`;
+  $('#wCancel', s).onclick = closeWSheet;
+  $('#wSave', s).onclick = async () => {
+    const who = $('#wWho', s).value.trim(); if (!who) { $('#wWho', s).focus(); return; }
+    localStorage.setItem(WHO, who);
+    const btn = $('#wSave', s); btn.disabled = true; btn.textContent = '붙이는 중…';
+    try {
+      const body = {...wPick, who, note: $('#wNote', s).value.trim()};
+      const r = await wPost({action:'add', ...body});
+      W.items = [{id: r.id, created: new Date().toISOString(), ...body}, ...(W.items || [])];
+      closeWSheet(); drawBoard();
+    } catch (e) { btn.disabled = false; btn.textContent = '다시 시도'; alert('저장하지 못했어요. 잠시 후 다시 시도해 주세요.'); }
+  };
+}
+function openWantedDetail(it) {
+  if (!it) return;
+  const maps = it.mapsUri || (it.placeId ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(it.name)}&query_place_id=${encodeURIComponent(it.placeId)}` : mapUrl(it.name));
+  const s = wSheet(`
+    <div class="w-detail">
+      ${it.photo ? `<img src="${photoUrl(it.photo, 800)}" alt="">` : ''}
+      <h3>${esc(it.name)}</h3>
+      <p class="w-addr">${esc(it.address)}</p>
+      ${it.note ? `<p class="w-quote">“${esc(it.note)}”</p>` : ''}
+      <p class="w-by">${esc(it.who || '익명')} · ${esc(String(it.created).slice(5, 10).replace('-', '/'))}</p>
+    </div>
+    <div class="sheet-actions"><button type="button" class="btn-ghost" id="wDel">떼기</button><a class="btn-primary" href="${maps}" target="_blank" rel="noopener">구글 지도 열기<span class="arrow">${ICON.arrow}</span></a></div>`);
+  $('#wDel', s).onclick = async () => {
+    if (!confirm(`'${it.name}' 전단을 떼어낼까요? 가족 모두의 게시판에서 사라져요.`)) return;
+    try { await wPost({action:'delete', id: it.id}); W.items = W.items.filter(x => x.id !== it.id); closeWSheet(); drawBoard(); }
+    catch (e) { alert('지우지 못했어요. 잠시 후 다시 시도해 주세요.'); }
+  };
+}
+
 /* ---------------- 라우팅 ---------------- */
 function render() {
   document.querySelectorAll('#tabbar button').forEach(b => b.classList.toggle('on', b.dataset.tab === state.tab));
   if (state.tab === 'info') renderInfo();
   else if (state.tab === 'schedule') renderSchedule();
+  else if (state.tab === 'wanted') renderWanted();
   else if (state.tab === 'ticket') renderTickets();
   else renderList(state.tab);
 }
@@ -312,7 +469,7 @@ document.querySelectorAll('#tabbar button').forEach(b => b.addEventListener('cli
 }));
 function start() {
   $('#lock').hidden = true; $('#app').hidden = false;
-  const h = location.hash.slice(1); if (['info','schedule','cafe','meal','drink','ticket'].includes(h)) state.tab = h;
+  const h = location.hash.slice(1); if (['info','schedule','cafe','meal','drink','wanted','ticket'].includes(h)) state.tab = h;
   render();
 }
 if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
