@@ -125,12 +125,12 @@ function bindChips(key) {
     state.day[key] = b.dataset.day || null; render(); window.scrollTo({top:0, behavior:'smooth'});
   }));
 }
-const FOOD_TABS = [['meal','식당'],['cafe','카페'],['drink','술']];
+const FOOD_TABS = [['meal','식당'],['cafe','카페'],['drink','술'],['wanted','가고싶어요']];
 function renderFood() {
   let html = `<div class="page-head"><div class="eyebrow">FOOD & PLACES</div><h2>식사</h2></div>
     <div class="seg food-seg">${FOOD_TABS.map(([k, n]) => `<button data-f="${k}" class="${state.food === k ? 'on' : ''}">${n}</button>`).join('')}</div>`;
   if (state.food === 'wanted') {
-    view.innerHTML = html + '<div id="wWrap"></div>'; bindFood(); renderWanted(); return;
+    view.innerHTML = html + '<div id="wWrap"></div>'; bindFood(); renderWanted(true, ['food','cafe']); return;
   }
   const key = state.food;
   view.innerHTML = html + chips(key, DATA[key]) + renderDays(DATA[key], state.day[key]);
@@ -346,11 +346,12 @@ function poster(it, i) {
     <span class="wp-reward">★ ${esc(it.who || '익명')} ★</span>
   </button>`;
 }
-async function renderWanted(refetch = true) {
+async function renderWanted(refetch = true, scope = null) {
   const wrap = $('#wWrap'); if (!wrap) return;
+  W.scope = scope; if (scope && state.wCat !== 'all' && !scope.includes(state.wCat)) state.wCat = 'all';
   wrap.innerHTML = `
     <div class="board-top"><button class="btn-primary" id="wAdd">수배 전단 붙이기<span class="arrow">${ICON.plus}</span></button></div>
-    <div class="chips wchips"><button class="chip ${state.wCat === 'all' ? 'on' : ''}" data-w="all">전체</button>${Object.entries(WCATS).map(([k, [n]]) => `<button class="chip ${state.wCat === k ? 'on' : ''}" data-w="${k}">${n}</button>`).join('')}</div>
+    <div class="chips wchips"><button class="chip ${state.wCat === 'all' ? 'on' : ''}" data-w="all">전체</button>${Object.entries(WCATS).filter(([k]) => !scope || scope.includes(k)).map(([k, [n]]) => `<button class="chip ${state.wCat === k ? 'on' : ''}" data-w="${k}">${n}</button>`).join('')}</div>${scope ? '<p class="w-scope">가고싶어요 중 식당 · 카페 전단만 보여요</p>' : ''}
     <div class="board" id="board">${wReady() ? (W.items ? '' : '<p class="board-msg">게시판 불러오는 중…</p>') : `
       <div class="board-msg"><b>아직 게시판이 연결되지 않았어요</b><br>구글 지도 API 키와 구글 시트를 연결하면<br>가족 모두가 같이 쓸 수 있어요.</div>`}</div>`;
   $('#wAdd').onclick = () => wReady() ? openWantedSheet() : alert('아직 연결 전이에요. 연결이 끝나면 사용할 수 있어요.');
@@ -361,7 +362,7 @@ async function renderWanted(refetch = true) {
 }
 function drawBoard() {
   const b = $('#board'); if (!b) return;
-  const all = W.items || [];
+  const all = (W.items || []).filter(x => !W.scope || W.scope.includes(x.cat || 'food'));
   const items = state.wCat === 'all' ? all : all.filter(x => (x.cat || 'food') === state.wCat);
   b.innerHTML = (W.err ? `<p class="board-msg small">${W.err} · 저장된 목록을 보여줘요</p>` : '') +
     (items.length ? `<div class="wp-grid">${items.map(poster).join('')}</div>` :
@@ -618,7 +619,7 @@ function render() {
   if (state.tab === 'info') renderInfo();
   else if (state.tab === 'schedule') renderSchedule();
   else if (state.tab === 'ticket') renderTickets();
-  else if (state.tab === 'wanted') { view.innerHTML = `<div class="page-head"><div class="eyebrow">WANTED</div><h2>가고싶어요</h2></div><div id="wWrap"></div>`; renderWanted(); }
+  else if (state.tab === 'wanted') { W.scope = null; view.innerHTML = `<div class="page-head"><div class="eyebrow">WANTED</div><h2>가고싶어요</h2></div><div id="wWrap"></div>`; renderWanted(); }
   else renderFood();
 }
 document.querySelectorAll('#tabbar button').forEach(b => b.addEventListener('click', () => {
@@ -629,7 +630,6 @@ function start() {
   const h = location.hash.slice(1);
   if (['info','schedule','ticket','wanted'].includes(h)) state.tab = h;
   else if (['meal','cafe','drink','food'].includes(h)) { state.tab = 'food'; if (h !== 'food') state.food = h; }
-  if (state.food === 'wanted') state.food = 'meal';
   render();
   if (wReady()) wFetch().then(() => { if (applyRemoteSched(W.kv) && state.tab === 'schedule') renderSchedule(false); });
 }

@@ -342,3 +342,4 @@ main{padding:4px 16px 0}
 .cand-picked svg{width:15px;height:15px}
 .cand-picked button{margin-left:auto;font-size:12px;font-weight:900;text-decoration:underline}
 #wCatEdit{margin-top:14px}
+.w-scope{margin:-2px 6px 10px;font-size:12px;font-weight:800;color:var(--sub)}
