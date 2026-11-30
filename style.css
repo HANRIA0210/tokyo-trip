@@ -343,3 +343,9 @@ main{padding:4px 16px 0}
 .cand-picked button{margin-left:auto;font-size:12px;font-weight:900;text-decoration:underline}
 #wCatEdit{margin-top:14px}
 .w-scope{margin:-2px 6px 10px;font-size:12px;font-weight:800;color:var(--sub)}
+
+/* 전단 손글씨 */
+.wp-name,.wp-note,.wp-reward{font-family:"Gaegu","Nanum Pen Script",var(--font)!important;letter-spacing:0}
+.wp-name{font-size:21px;font-weight:700;line-height:1.15;margin-top:7px}
+.wp-note{font-size:16px;font-weight:400;opacity:.85;line-height:1.2}
+.wp-reward{font-size:17px;font-weight:700;margin-top:4px}
