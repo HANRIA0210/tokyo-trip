@@ -72,6 +72,11 @@ const ICON = {
   food:'<svg viewBox="0 0 24 24"><path d="M4 12h16a8 8 0 0 1-16 0zM12 4v4"/></svg>',
   night:'<svg viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>',
   plus:'<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
+  bag:'<svg viewBox="0 0 24 24"><path d="M5 8h14l-1 12H6z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></svg>',
+  search:'<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg>',
+  camera:'<svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>',
+  link:'<svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>',
+  check:'<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
   shield:'<svg viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg>',
 };
 const PH_COLORS = ['var(--yellow)','var(--pink)','var(--mint)','var(--blue)'];
@@ -110,7 +115,7 @@ function renderDays(days, dayFilter) {
 }
 
 /* ---------------- 탭 ---------------- */
-const state = {tab:'info', day:{cafe:null, meal:null, drink:null}, sDay:null, tCat:'all', food:'meal', wCat:'all'};
+const state = {tab:'info', day:{cafe:null, meal:null, drink:null}, sDay:null, tCat:'all', food:'meal', wCat:'all', bFilter:'todo'};
 const view = $('#view');
 
 function chips(key, days) {
@@ -218,16 +223,20 @@ let dbp = null;
 function db() {
   if (dbp) return dbp;
   dbp = new Promise((res, rej) => {
-    const r = indexedDB.open('tokyo2026', 1);
-    r.onupgradeneeded = () => r.result.createObjectStore('tickets', {keyPath:'id', autoIncrement:true});
+    const r = indexedDB.open('tokyo2026', 2);
+    r.onupgradeneeded = () => {
+      const d = r.result;
+      if (!d.objectStoreNames.contains('tickets')) d.createObjectStore('tickets', {keyPath:'id', autoIncrement:true});
+      if (!d.objectStoreNames.contains('buys')) d.createObjectStore('buys', {keyPath:'id', autoIncrement:true});
+    };
     r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
   });
   return dbp;
 }
-async function tx(mode, fn) {
+async function tx(mode, fn, store = 'tickets') {
   const d = await db();
   return new Promise((res, rej) => {
-    const t = d.transaction('tickets', mode); const st = t.objectStore('tickets');
+    const t = d.transaction(store, mode); const st = t.objectStore(store);
     const out = fn(st); t.oncomplete = () => res(out && out.result); t.onerror = () => rej(t.error);
   });
 }
@@ -282,6 +291,188 @@ $('#viewerDelete').onclick = async () => {
   if (!viewing || !confirm(`'${viewing.title}' 사진을 이 폰에서 지울까요?`)) return;
   await tx('readwrite', st => st.delete(viewing.id)); $('#viewerClose').click(); renderTickets();
 };
+
+
+/* ---------------- 구매할래요 (IndexedDB · 이 기기에만 저장) ---------------- */
+const allBuys = () => tx('readonly', st => st.getAll(), 'buys');
+const putBuy = it => tx('readwrite', st => st.put(it), 'buys');
+const delBuy = id => tx('readwrite', st => st.delete(id), 'buys');
+const yen = n => '¥' + Math.round(n).toLocaleString('ko-KR');
+const priceNum = v => { const n = parseInt(String(v ?? '').replace(/[^0-9]/g, ''), 10); return isNaN(n) ? 0 : n; };
+const SEARCH_SITES = [
+  ['구글', q => 'https://www.google.com/search?q=' + encodeURIComponent(q)],
+  ['구글 이미지', q => 'https://www.google.com/search?tbm=isch&q=' + encodeURIComponent(q)],
+  ['라쿠텐', q => 'https://search.rakuten.co.jp/search/mall/' + encodeURIComponent(q) + '/'],
+  ['아마존 재팬', q => 'https://www.amazon.co.jp/s?k=' + encodeURIComponent(q)],
+  ['메르카리', q => 'https://jp.mercari.com/search?keyword=' + encodeURIComponent(q)],
+];
+const bUrls = [];
+const bImg = it => { if (it.blob) { const u = URL.createObjectURL(it.blob); bUrls.push(u); return u; } return it.imgUrl || ''; };
+
+/* 사진 줄이기 (폰 저장공간 아끼기) */
+async function shrink(blob, max = 1200) {
+  try {
+    const bmp = await createImageBitmap(blob);
+    const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+    if (k === 1 && blob.size < 600000) return blob;
+    const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    return await new Promise(r => c.toBlob(b => r(b || blob), 'image/jpeg', .85));
+  } catch (e) { return blob; }
+}
+/* 인터넷 사진을 이 폰에 저장 (안 되면 주소만 저장) */
+async function grabImage(url) {
+  if (!url) return null;
+  for (const u of [url, 'https://images.weserv.nl/?w=1200&url=' + encodeURIComponent(url.replace(/^https?:\/\//, ''))]) {
+    try { const r = await fetch(u, {mode:'cors'}); if (!r.ok) continue; const b = await r.blob(); if (b.type.startsWith('image/')) return await shrink(b); } catch (e) {}
+  }
+  return null;
+}
+/* 상품 링크 → 이름 · 사진 · 가격 가져오기 */
+async function fetchMeta(link) {
+  const r = await fetch('https://api.microlink.io/?url=' + encodeURIComponent(link));
+  const j = await r.json();
+  if (j.status !== 'success') throw new Error(j.message || 'fail');
+  const d = j.data || {};
+  const text = `${d.title || ''} ${d.description || ''}`;
+  const m = text.match(/[¥￥]\s?([0-9][0-9,]{1,8})|([0-9][0-9,]{1,8})\s?円/);
+  return {
+    name: (d.title || '').replace(/\s*[|｜:：-]\s*(楽天市場|Amazon.*|メルカリ.*|Yahoo!?ショッピング).*$/i, '').trim().slice(0, 80),
+    imgUrl: d.image?.url || d.logo?.url || '',
+    price: m ? priceNum(m[1] || m[2]) : '',
+    shop: d.publisher || (() => { try { return new URL(link).hostname.replace(/^www\./, ''); } catch (e) { return ''; } })(),
+  };
+}
+
+async function renderBuys() {
+  bUrls.splice(0).forEach(URL.revokeObjectURL);
+  const list = (await allBuys()) || [];
+  const todo = list.filter(x => !x.done), done = list.filter(x => x.done);
+  const shown = (state.bFilter === 'todo' ? todo : state.bFilter === 'done' ? done : list)
+    .sort((a, b) => (a.done - b.done) || (b.created - a.created));
+  const sum = arr => arr.reduce((a, x) => a + priceNum(x.price) * (x.qty || 1), 0);
+  view.innerHTML = `
+    <div class="page-head"><div class="eyebrow">SHOPPING LIST</div><h2>구매할래요</h2></div>
+    <div class="b-sum fade-in">
+      <div><small>살 것</small><b>${todo.length}<i>개</i></b></div>
+      <div><small>산 것</small><b>${done.length}<i>개</i></b></div>
+      <div class="wide"><small>남은 예상 금액</small><b>${yen(sum(todo))}</b></div>
+    </div>
+    <div class="b-add">
+      <button class="b-btn yellow" id="bSearch">${ICON.search}<span><b>인터넷에서 찾기</b><small>검색 → 링크 붙여넣으면 자동 입력</small></span></button>
+      <button class="b-btn pink" id="bManual">${ICON.camera}<span><b>사진 직접 올리기</b><small>찍은 사진 · 캡처 + 이름</small></span></button>
+    </div>
+    <div class="chips" style="top:66px">
+      ${[['todo','살 것',todo.length],['done','산 것',done.length],['all','전체',list.length]].map(([k, n, c]) => `<button class="chip ${state.bFilter === k ? 'on' : ''}" data-b="${k}">${n}<small>${c}</small></button>`).join('')}
+    </div>
+    ${shown.length ? `<div class="b-list fade-in">${shown.map(it => { const src = bImg(it); return `
+      <div class="b-tk ${it.done ? 'is-done' : ''}" data-id="${it.id}">
+        <button class="b-main" data-open="${it.id}">
+          <span class="b-img">${src ? `<img src="${esc(src)}" alt="" loading="lazy">` : `<span class="b-noimg">${ICON.bag}</span>`}</span>
+          <span class="b-info">
+            <strong>${esc(it.name)}</strong>
+            ${it.shop ? `<small>${ICON.pin}${esc(it.shop)}</small>` : ''}
+            <em>${priceNum(it.price) ? yen(priceNum(it.price)) : '가격 미정'}${(it.qty || 1) > 1 ? ` × ${it.qty}` : ''}</em>
+          </span>
+        </button>
+        <button class="b-check" data-done="${it.id}" aria-label="${it.done ? '아직 안 샀어요로 되돌리기' : '샀어요'}">${ICON.check}<span>${it.done ? '샀어요' : '살래요'}</span></button>
+        ${it.done ? '<i class="b-stamp">GET!</i>' : ''}
+      </div>`; }).join('')}</div>`
+    : `<div class="t-empty fade-in"><div class="mascot"><span class="blob-w"></span><span class="blob-y"></span><i class="eyes"><b></b><b></b></i></div><strong>${list.length ? (state.bFilter === 'done' ? '아직 산 게 없어요' : '다 샀어요! 🎉') : '아직 담은 게 없어요'}</strong><p>사고 싶은 굿즈 · 기념품을 담아 두고<br>가게에서 하나씩 체크해 보세요.</p></div>`}
+    <div class="privacy">${ICON.shield}<span>구매 목록은 티켓처럼 <b>이 폰 안에만</b> 저장돼서 나만 볼 수 있어요. 가족 게시판이나 깃허브에는 올라가지 않아요. 단, '인터넷에서 찾기'로 링크를 붙여 넣으면 상품 정보를 읽어 오려고 그 링크 주소만 외부 서비스(microlink)로 보내요.</span></div>`;
+  $('#bSearch').onclick = openBuySearch;
+  $('#bManual').onclick = () => { $('#bFileIn').value = ''; $('#bFileIn').click(); };
+  view.querySelectorAll('.chip[data-b]').forEach(b => b.onclick = () => { state.bFilter = b.dataset.b; renderBuys(); });
+  view.querySelectorAll('[data-open]').forEach(b => b.onclick = () => openBuyEditor(list.find(x => x.id === +b.dataset.open)));
+  view.querySelectorAll('[data-done]').forEach(b => b.onclick = async () => {
+    const it = list.find(x => x.id === +b.dataset.done); it.done = !it.done; it.doneAt = it.done ? Date.now() : null;
+    await putBuy(it); renderBuys();
+  });
+}
+
+/* 직접 올리기: 사진 고르면 바로 입력 시트 */
+const bFile = document.createElement('input');
+bFile.type = 'file'; bFile.accept = 'image/*'; bFile.id = 'bFileIn'; bFile.hidden = true; document.body.appendChild(bFile);
+bFile.addEventListener('change', async () => {
+  const f = bFile.files[0]; if (!f) return;
+  openBuyEditor({name: f.name.replace(/\.[^.]+$/, '').replace(/^(IMG|DSC|Screenshot|스크린샷)[_\-\s0-9]*/i, '').slice(0, 40), blob: await shrink(f), qty: 1}, true);
+});
+
+/* 인터넷에서 찾기 시트 */
+function openBuySearch() {
+  const s = wSheet(`
+    <h3>인터넷에서 찾기</h3>
+    <p class="b-step"><b>1</b> 검색어를 쓰고 사이트를 골라 상품을 찾아요</p>
+    <input id="bq" placeholder="예: 치이카와 하치와레 마스코트" autocomplete="off" enterkeyhint="search">
+    <div class="b-sites">${SEARCH_SITES.map(([n], i) => `<button type="button" data-site="${i}">${n}</button>`).join('')}</div>
+    <p class="b-step"><b>2</b> 상품 페이지 링크를 복사해서 붙여 넣으면 이름 · 사진 · 가격을 채워 줘요</p>
+    <div class="b-link"><input id="bLink" type="url" inputmode="url" placeholder="https://… 상품 링크" autocomplete="off">
+      ${navigator.clipboard && navigator.clipboard.readText ? '<button type="button" id="bPaste">붙여넣기</button>' : ''}</div>
+    <p class="b-msg" id="bMsg"></p>
+    <div class="sheet-actions"><button type="button" class="btn-ghost" id="bCancel">닫기</button><button type="button" class="btn-primary" id="bFetch">정보 가져오기<span class="arrow">${ICON.arrow}</span></button></div>`);
+  const q = $('#bq', s);
+  s.querySelectorAll('[data-site]').forEach(b => b.onclick = () => {
+    const v = q.value.trim(); if (!v) { q.focus(); return; }
+    window.open(SEARCH_SITES[+b.dataset.site][1](v), '_blank', 'noopener');
+  });
+  q.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); s.querySelector('[data-site="0"]').click(); } });
+  $('#bCancel', s).onclick = closeWSheet;
+  const p = $('#bPaste', s);
+  if (p) p.onclick = async () => { try { const t = (await navigator.clipboard.readText()).trim(); const m = t.match(/https?:\/\/\S+/); $('#bLink', s).value = m ? m[0] : t; } catch (e) { $('#bLink', s).focus(); } };
+  $('#bFetch', s).onclick = async () => {
+    const raw = $('#bLink', s).value.trim(); const m = raw.match(/https?:\/\/\S+/);
+    if (!m) { $('#bMsg', s).textContent = '상품 링크(https://…)를 붙여 넣어 주세요.'; $('#bLink', s).focus(); return; }
+    const link = m[0]; const btn = $('#bFetch', s); btn.disabled = true; $('#bMsg', s).textContent = '상품 정보를 읽는 중…';
+    let meta = {name: q.value.trim(), imgUrl: '', price: '', shop: ''};
+    try { meta = {...meta, ...Object.fromEntries(Object.entries(await fetchMeta(link)).filter(([, v]) => v))}; }
+    catch (e) { meta.failed = true; }
+    const blob = meta.imgUrl ? await grabImage(meta.imgUrl) : null;
+    openBuyEditor({name: meta.name, blob, imgUrl: blob ? '' : meta.imgUrl, price: meta.price, shop: meta.shop, link, qty: 1}, true,
+      meta.failed ? '이 사이트는 정보를 자동으로 못 가져왔어요. 이름 · 사진을 직접 넣어 주세요.' : '가져온 정보를 확인하고 고쳐서 저장하세요.');
+  };
+}
+
+/* 입력 · 수정 시트 (두 방법 공통) */
+function openBuyEditor(it, isNew = false, hint = '') {
+  if (!it) return;
+  const cur = {...it};
+  const s = wSheet(`
+    <h3>${isNew ? '구매 목록에 담기' : '구매 목록'}</h3>
+    ${hint ? `<p class="b-msg on">${esc(hint)}</p>` : ''}
+    <div class="b-photo" id="bPhoto"></div>
+    <label>이름<input id="bName" maxlength="80" placeholder="예: 하치와레 마스코트 키링" value="${esc(cur.name || '')}"></label>
+    <div class="e-row">
+      <label class="e-time">가격 (엔)<input id="bPrice" inputmode="numeric" placeholder="예: 1650" value="${priceNum(cur.price) || ''}"></label>
+      <label class="e-title">수량<input id="bQty" type="number" min="1" max="99" inputmode="numeric" value="${cur.qty || 1}"></label>
+    </div>
+    <label>살 곳<input id="bShop" maxlength="40" placeholder="예: 치이카와 랜드 하라주쿠" value="${esc(cur.shop || '')}"></label>
+    <label>메모 (선택)<input id="bMemo" maxlength="60" placeholder="예: 동생 선물 · 색깔은 파랑" value="${esc(cur.memo || '')}"></label>
+    ${cur.link ? `<a class="b-open" href="${esc(cur.link)}" target="_blank" rel="noopener">${ICON.link}<span>${esc(cur.link.replace(/^https?:\/\/(www\.)?/, '').slice(0, 42))}</span></a>` : ''}
+    <div class="sheet-actions">${isNew ? '<button type="button" class="btn-ghost" id="bX">취소</button>' : '<button type="button" class="btn-ghost" id="bDel">삭제</button>'}<button type="button" class="btn-primary" id="bSave">${isNew ? '담기' : '저장'}<span class="arrow">${ICON.check}</span></button></div>`);
+  const drawPhoto = () => {
+    const src = cur.blob ? URL.createObjectURL(cur.blob) : (cur.imgUrl || '');
+    if (cur.blob) bUrls.push(src);
+    $('#bPhoto', s).innerHTML = `${src ? `<img src="${esc(src)}" alt="">` : `<span class="b-noimg">${ICON.bag}</span>`}<button type="button" id="bPhotoBtn">${ICON.camera}${src ? '사진 바꾸기' : '사진 넣기'}</button>`;
+    $('#bPhotoBtn', s).onclick = () => {
+      const f = document.createElement('input'); f.type = 'file'; f.accept = 'image/*';
+      f.onchange = async () => { if (f.files[0]) { cur.blob = await shrink(f.files[0]); cur.imgUrl = ''; drawPhoto(); } }; f.click();
+    };
+  };
+  drawPhoto();
+  if (isNew) $('#bX', s).onclick = closeWSheet;
+  else $('#bDel', s).onclick = async () => { if (!confirm(`'${cur.name}'을(를) 구매 목록에서 지울까요?`)) return; await delBuy(cur.id); closeWSheet(); renderBuys(); };
+  $('#bSave', s).onclick = async () => {
+    const name = $('#bName', s).value.trim(); if (!name) { $('#bName', s).focus(); return; }
+    Object.assign(cur, {name, price: priceNum($('#bPrice', s).value) || '', qty: Math.max(1, Math.min(99, +$('#bQty', s).value || 1)), shop: $('#bShop', s).value.trim(), memo: $('#bMemo', s).value.trim()});
+    if (isNew) { cur.created = Date.now(); cur.done = false; }
+    if (!cur.id) delete cur.id;
+    await putBuy(cur);
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
+    if (isNew) state.bFilter = 'todo';
+    closeWSheet(); renderBuys();
+  };
+  if (isNew && !cur.name) setTimeout(() => $('#bName', s).focus(), 60);
+}
 
 
 /* ---------------- 가고싶어요 (WANTED 게시판) ---------------- */
@@ -619,6 +810,7 @@ function render() {
   if (state.tab === 'info') renderInfo();
   else if (state.tab === 'schedule') renderSchedule();
   else if (state.tab === 'ticket') renderTickets();
+  else if (state.tab === 'buy') renderBuys();
   else if (state.tab === 'wanted') { W.scope = null; view.innerHTML = `<div class="page-head"><div class="eyebrow">WANTED</div><h2>가고싶어요</h2></div><div id="wWrap"></div>`; renderWanted(); }
   else renderFood();
 }
@@ -628,7 +820,7 @@ document.querySelectorAll('#tabbar button').forEach(b => b.addEventListener('cli
 function start() {
   $('#lock').hidden = true; $('#app').hidden = false;
   const h = location.hash.slice(1);
-  if (['info','schedule','ticket','wanted'].includes(h)) state.tab = h;
+  if (['info','schedule','ticket','wanted','buy'].includes(h)) state.tab = h;
   else if (['meal','cafe','drink','food'].includes(h)) { state.tab = 'food'; if (h !== 'food') state.food = h; }
   render();
   if (wReady()) wFetch().then(() => { if (applyRemoteSched(W.kv) && state.tab === 'schedule') renderSchedule(false); });
